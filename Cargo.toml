@@ -1,0 +1,16 @@
+[package]
+name = "xir"
+version = "0.1.0"
+edition = "2024"
+description = "Xir: an agent-first systems language one thin step above LLVM IR"
+license = "MIT OR Apache-2.0"
+
+[[bin]]
+name = "xir"
+path = "src/main.rs"
+
+[dependencies]
+llvm-sys = { version = "180", features = ["prefer-dynamic"] }
+
+[profile.release]
+debug = 1

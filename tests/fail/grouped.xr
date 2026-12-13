@@ -1,0 +1,8 @@
+// expect: grouped.xr:5:5 E0214 expression result is unused (+1 more at 6:5)
+// expect: grouped.xr:7:3 E0208 cannot assign to immutable `x`
+fn main() {
+  let x = 1
+  1 + 2
+  3 + 4
+  x = 5
+}

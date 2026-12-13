@@ -1,0 +1,73 @@
+// expect: 21 1 0 7 7 9 3 1 255 -128 42 3 5 1 6 8 
+ext fn putchar(c: i32) -> i32
+
+fn out(n: i64) {
+  if n < 0 {
+    putchar(45)
+    out(-n)
+    ret
+  }
+  let mut buf = [0u8; 20]
+  let mut len = 0
+  let mut x = n
+  while true {
+    buf[len] = (x % 10) as u8
+    x /= 10
+    len += 1
+    if x == 0 { break }
+  }
+  while len > 0 {
+    len -= 1
+    putchar(48 + buf[len] as i32)
+  }
+  putchar(32)
+}
+
+fn side(flag: bool, hits: i64) -> bool {
+  // never called when short-circuited
+  if hits > 0 { out(999) }
+  ret flag
+}
+
+fn main() {
+  // array swap through a temporary: value reads the target
+  let mut a = [1, 2]
+  a = [a[1] * 10 + a[0], a[0]]
+  out(a[0])
+  out(a[1])
+  // short circuit
+  let t = false && side(true, 1)
+  out(t as i64)
+  // nested arrays and repeat of a nonzero value
+  let mut g = [[7; 3]; 2]
+  out(g[1][2])
+  g[0] = g[1]
+  out(g[0][0])
+  g[1][1] = 9
+  out(g[1][1])
+  // float -> int truncates toward zero (checked)
+  out(3.99 as i64)
+  // unsigned
+  let u: u8 = 200
+  out((u - 199) as i64)
+  out(255u8 as i64)
+  out(-128i8 as i64)
+  // shadowing
+  let s = 41
+  let s = s + 1
+  out(s)
+  // shifts and bit ops
+  out((12 >> 2) as i64)
+  out(5 & 7)
+  out(1 ^ 0)
+  out(2 | 4)
+  // continue
+  let mut k = 0
+  let mut sum = 0
+  while k < 5 {
+    k += 1
+    if k == 3 { continue }
+    sum += k - 1
+  }
+  out(sum - 0)
+}

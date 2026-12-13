@@ -1,0 +1,65 @@
+// Prints the first Fibonacci numbers and a sieve count through libc (C ABI FFI).
+ext fn putchar(c: i32) -> i32
+
+fn print_u64(n: u64) {
+  if n == 0 {
+    putchar(48)
+    ret
+  }
+  let mut buf = [0u8; 20]
+  let mut len = 0
+  let mut x = n
+  while x > 0 {
+    buf[len] = (x % 10) as u8
+    x /= 10
+    len += 1
+  }
+  while len > 0 {
+    len -= 1
+    putchar(48 + buf[len] as i32)
+  }
+}
+
+fn fib(n: u64) -> u64 {
+  let mut a = 0u64
+  let mut b = 1u64
+  let mut i = 0u64
+  while i < n {
+    let t = a + b
+    a = b
+    b = t
+    i += 1
+  }
+  ret a
+}
+
+fn primes_below_1000() -> i64 {
+  let mut composite = [false; 1000]
+  let mut count = 0
+  let mut i = 2
+  while i < 1000 {
+    if !composite[i] {
+      count += 1
+      let mut j = i * i
+      while j < 1000 {
+        composite[j] = true
+        j += i
+      }
+    }
+    i += 1
+  }
+  ret count
+}
+
+fn main() -> i32 {
+  let mut i = 0u64
+  while i <= 10 {
+    print_u64(fib(i))
+    putchar(32)
+    i += 1
+  }
+  putchar(10)
+  print_u64(primes_below_1000() as u64)
+  putchar(10)
+  ret 0
+}
