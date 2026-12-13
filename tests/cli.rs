@@ -235,10 +235,11 @@ fn damaged_artifacts_are_rejected() {
         .unwrap()
         .to_string();
     let host_cpu = cpu_line.trim_start_matches("cpu=");
-    let other = if host_cpu == "x86-64" {
-        "x86-64-v2"
-    } else {
-        "x86-64"
+    let other = match (cfg!(target_arch = "aarch64"), host_cpu) {
+        (false, "x86-64") => "x86-64-v2",
+        (false, _) => "x86-64",
+        (true, "generic") => "cortex-a53",
+        (true, _) => "generic",
     };
     let mut edited = Vec::new();
     let pos = bytes
@@ -359,52 +360,101 @@ fn async_traps_carry_the_task_stack() {
 
 #[test]
 fn module_is_replaced_at_a_spawn_boundary() {
+    use std::io::{BufRead, BufReader};
+    use std::sync::mpsc;
+    use std::time::Duration;
     let dir = scratch("hot");
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    let dir_s = dir.to_str().unwrap().to_string();
     std::fs::write(
         dir.join("worker.xr"),
         "fn step(i: i64) -> i64 {\n  ret i\n}\n",
     )
     .unwrap();
+    // spawns until the test creates `stop`; each spawn is a replacement point
     let app = dir.join("app.xr");
     std::fs::write(
         &app,
-        "use worker\nfn job(i: i64) -> i64 {\n  ret worker.step(i)\n}\nfn main() {\n  let mut i = 0\n  while i < 40 {\n    let t = spawn job(1)\n    print(wait(t), \" \")\n    sleep_ms(25)\n    i += 1\n  }\n}\n",
+        format!(
+            "use worker\nfn job(i: i64) -> i64 {{\n  ret worker.step(i)\n}}\nfn main() {{\n  let mut i = 0\n  while i < 4000 {{\n    let t = spawn job(1)\n    println(wait(t))\n    if !is_err(read_file(\"{dir_s}/stop\")) {{ break }}\n    sleep_ms(10)\n    i += 1\n  }}\n}}\n"
+        ),
     )
     .unwrap();
-    let child = Command::new(env!("CARGO_BIN_EXE_xir"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_xir"))
         .args([
             "run",
             app.to_str().unwrap(),
             "--target",
             "host",
+            "--fs-allow",
+            &dir_s,
             "--no-cache",
         ])
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    // stream both outputs as lines so each step waits for what the program did,
+    // not for a fixed time (emulated targets start much slower)
+    let (tx, rx) = mpsc::channel::<(bool, String)>();
+    let out = child.stdout.take().unwrap();
+    let err = child.stderr.take().unwrap();
+    let t1 = tx.clone();
+    std::thread::spawn(move || {
+        for l in BufReader::new(out).lines().map_while(Result::ok) {
+            let _ = t1.send((false, l));
+        }
+    });
+    std::thread::spawn(move || {
+        for l in BufReader::new(err).lines().map_while(Result::ok) {
+            let _ = tx.send((true, l));
+        }
+    });
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let mut wait_for = |want: &dyn Fn(bool, &str) -> bool| loop {
+        let (is_err, l) = rx
+            .recv_timeout(Duration::from_secs(60))
+            .unwrap_or_else(|_| panic!("timed out\nstdout: {stdout:?}\nstderr: {stderr:?}"));
+        let hit = want(is_err, &l);
+        if is_err {
+            stderr.push(l)
+        } else {
+            stdout.push(l)
+        }
+        if hit {
+            return (stdout.clone(), stderr.clone());
+        }
+    };
+    wait_for(&|e, l| !e && l == "1");
     std::fs::write(
         dir.join("worker.xr"),
         "fn step(i: i64) -> i64 {\n  ret i * 100\n}\n",
     )
     .unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    let (_, err) = wait_for(&|e, l| !e && l == "100");
+    assert!(
+        err.iter()
+            .any(|l| l.contains("module worker reloaded (gen 1)")),
+        "{err:?}"
+    );
     // an interface change is refused; the running generation stays
     std::fs::write(
         dir.join("worker.xr"),
         "fn step(i: i64, j: i64) -> i64 {\n  ret 0\n}\n",
     )
     .unwrap();
-    let o = child.wait_with_output().unwrap();
-    assert!(o.status.success(), "{}", text(&o.stderr));
-    let out = text(&o.stdout);
-    let err = text(&o.stderr);
-    assert!(out.starts_with("1 "), "{out}");
-    assert!(out.trim_end().ends_with(" 100"), "{out}");
-    assert!(err.contains("module worker reloaded (gen 1)"), "{err}");
-    assert!(err.contains("E0901"), "{err}");
+    wait_for(&|e, l| e && l.contains("module worker kept at gen 1"));
+    std::fs::write(dir.join("stop"), "").unwrap();
+    let status = child.wait().unwrap();
+    // the reader threads end at EOF, which closes the channel
+    let (mut out, mut err) = (stdout, stderr);
+    for (is_err, l) in rx.iter() {
+        if is_err { err.push(l) } else { out.push(l) }
+    }
+    assert!(status.success(), "{err:?}");
+    assert!(err.iter().any(|l| l.contains("E0901")), "{err:?}");
+    assert_eq!(out.last().map(String::as_str), Some("100"), "{out:?}");
 }
 
 #[test]

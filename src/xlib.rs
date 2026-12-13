@@ -762,6 +762,22 @@ pub struct Variant {
 }
 
 /// Variants compiled into this runtime (the host architecture's).
+impl Variant {
+    /// Whether this machine can run the variant (tests only: artifacts pick the
+    /// variant from their pinned target).
+    #[cfg(test)]
+    fn runnable(&self) -> bool {
+        match self.needs {
+            "" => true,
+            #[cfg(target_arch = "x86_64")]
+            "avx2" => std::arch::is_x86_feature_detected!("avx2"),
+            #[cfg(target_arch = "aarch64")]
+            "neon" => std::arch::is_aarch64_feature_detected!("neon"),
+            _ => false,
+        }
+    }
+}
+
 pub fn variants() -> Vec<Variant> {
     let mut v = vec![Variant {
         name: "generic",
@@ -854,6 +870,72 @@ pub fn call_edit(v: &Variant, a: &[u8], b: &[u8]) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rng(mut s: u64) -> impl FnMut() -> u64 {
+        move || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        }
+    }
+
+    /// Every variant this machine can run against the oracles. Self-contained so
+    /// the same test runs for aarch64 under qemu (scripts/test-aarch64.sh).
+    #[test]
+    fn variants_match_oracles() {
+        let mut rnd = rng(0x2545_f491_4f6c_dd1d);
+        let vs: Vec<Variant> = variants().into_iter().filter(|v| v.runnable()).collect();
+        assert!(
+            vs.iter().any(|v| v.name != "generic"),
+            "no SIMD variant runs here"
+        );
+        for round in 0..400 {
+            let n = (rnd() % if round % 10 == 0 { 5000 } else { 300 }) as usize;
+            let alpha = 1 + rnd() % 4; // small alphabets make matches and repeats common
+            let bytes: Vec<u8> = (0..n).map(|_| (rnd() % alpha) as u8).collect();
+            let other: Vec<u8> = (0..rnd() % 200).map(|_| (rnd() % alpha) as u8).collect();
+            let needle: Vec<u8> = match rnd() % 3 {
+                0 if n > 0 => {
+                    let a = (rnd() as usize) % n;
+                    let b = (a + 1 + (rnd() as usize) % 40).min(n);
+                    bytes[a..b].to_vec()
+                }
+                _ => (0..rnd() % 6).map(|_| (rnd() % alpha) as u8).collect(),
+            };
+            let shift = rnd() % 64;
+            let ints: Vec<i64> = (0..n).map(|_| (rnd() as i64) >> shift).collect();
+            let small: Vec<i64> = ints.iter().take(700).copied().collect();
+            let mut want = small.clone();
+            oracle::sort(&mut want);
+            for v in &vs {
+                let mut got = small.clone();
+                call_sort(v, &mut got);
+                assert_eq!(got, want, "sort {}", v.name);
+                assert_eq!(call_sum(v, &ints), oracle::sum(&ints), "sum {}", v.name);
+                let b = (rnd() % alpha) as u8;
+                assert_eq!(
+                    call_count(v, &bytes, b),
+                    oracle::count(&bytes, b),
+                    "count {}",
+                    v.name
+                );
+                assert_eq!(
+                    call_find(v, &bytes, &needle),
+                    oracle::find(&bytes, &needle),
+                    "find {}",
+                    v.name
+                );
+                let a = &bytes[..bytes.len().min(150)];
+                assert_eq!(
+                    call_edit(v, a, &other),
+                    oracle::edit_distance(a, &other),
+                    "edit_distance {}",
+                    v.name
+                );
+            }
+        }
+    }
 
     /// The fuzzer's sizes stay below the radix path; cover it at sizes that take
     /// the parallel levels, recursion and the presortedness shortcuts.
