@@ -8,6 +8,7 @@ mod codegen;
 mod cpus;
 mod diag;
 mod driver;
+mod help;
 mod jit;
 mod lex;
 mod libtool;
@@ -23,20 +24,7 @@ mod xlib;
 use artifact::Artifact;
 use target::Target;
 
-const USAGE: &str = "\
-usage:
-  xir check <file.xr>
-  xir build <file.xr> --target <triple|host> [--cpu <name>] [--features <+a,-b>] [--fs-allow <abs path>]... [-o <out.exb>]
-  xir verify <file.exb> [--target <triple|host> --cpu <name> --features <list>]   (default destination: host)
-  xir run <file.exb> [--test-seed <n>] [--no-cache]
-  xir run <file.xr> --target <triple|host> [--cpu ..] [--features ..] [--fs-allow ..] [--test-seed <n>] [--no-cache]
-  xir prof <file.exb|file.xr> [build flags] [--test-seed <n>] [--trace <out.json>]
-  xir bench <file.xr> --target <triple|host> [build flags] [--runs <n>]
-  xir ir <file.exb>
-  xir lib list
-  xir lib fuzz [--iters <n>] [--seed <n>]
-  xir lib bench [--record] [--gate] [--quick]
-  xir --explain <CODE>";
+use help::USAGE;
 
 #[derive(Default)]
 pub struct Args {
@@ -66,6 +54,11 @@ fn parse_args() -> Result<Args, String> {
     };
     if a.cmd == "--explain" {
         a.file = Some(it.next().ok_or(USAGE)?);
+        return Ok(a);
+    }
+    if matches!(a.cmd.as_str(), "help" | "--help" | "-h") {
+        a.cmd = "help".into();
+        a.file = it.next();
         return Ok(a);
     }
     if a.cmd == "lib" {
@@ -219,6 +212,13 @@ fn main() {
     let a = parse_args().unwrap_or_else(|e| fail(e));
     let file = || a.file.clone().unwrap_or_else(|| fail(USAGE));
     match a.cmd.as_str() {
+        "help" => match help::help(a.file.as_deref()) {
+            Some(t) => print!("{t}"),
+            None => fail(format!(
+                "unknown help topic `{}`; xir help lists the topics",
+                a.file.as_deref().unwrap_or("")
+            )),
+        },
         "--explain" => {
             let code = file();
             match diag::explain(&code) {

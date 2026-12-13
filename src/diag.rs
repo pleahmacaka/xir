@@ -68,6 +68,18 @@ pub fn line(file: &str, code: &str, msg: &str) -> String {
 }
 
 /// Long-form explanations for `xir --explain CODE`.
+/// Every diagnostic code, in order. `xir help codes` lists them; a test checks
+/// that each has an explanation and that the sources use no other code.
+pub const CODES: &[&str] = &[
+    "E0001", "E0002", "E0003", "E0101", "E0102", "E0103", "E0104", "E0105", "E0201", "E0202",
+    "E0203", "E0204", "E0205", "E0206", "E0207", "E0208", "E0209", "E0210", "E0211", "E0212",
+    "E0213", "E0214", "E0215", "E0216", "E0217", "E0218", "E0219", "E0220", "E0221", "E0222",
+    "E0223", "E0224", "E0225", "E0301", "E0302", "E0303", "E0304", "E0305", "E0306", "E0401",
+    "E0402", "E0403", "E0404", "E0501", "E0601", "E0602", "E0701", "E0801", "E0901", "E0902",
+    "E0903", "R0001", "R0002", "R0003", "R0004", "R0005", "R0006", "R0007", "R0008", "R0009",
+    "R0010",
+];
+
 pub fn explain(code: &str) -> Option<&'static str> {
     Some(match code {
         "E0001" => {

@@ -260,6 +260,58 @@ fn damaged_artifacts_are_rejected() {
     assert!(text(&o.stderr).contains(" E0401 "), "{}", text(&o.stderr));
 }
 
+/// The built-in reference is the documentation: every example in it must build,
+/// run and print exactly what it says, or fail with the code it names.
+#[test]
+fn help_examples_do_what_they_say() {
+    let o = xir(&["help", "all"]);
+    assert!(o.status.success());
+    let all = text(&o.stdout);
+    let dir = scratch("help-examples");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut blocks = Vec::new();
+    let mut rest = all.as_str();
+    while let Some(i) = rest.find("```xr") {
+        let after = &rest[i + 5..];
+        let (attrs, body) = after.split_once('\n').unwrap();
+        let end = body.find("```").expect("unterminated example");
+        let attr = |k: &str| {
+            attrs
+                .split_whitespace()
+                .find_map(|a| a.strip_prefix(&format!("{k}=")))
+                .map(str::to_string)
+        };
+        let file = dir.join(attr("file").expect("example without file="));
+        std::fs::write(&file, &body[..end]).unwrap();
+        blocks.push((file, attr("expect"), body[..end].to_string()));
+        rest = &body[end + 3..];
+    }
+    assert!(blocks.len() >= 10, "only {} examples", blocks.len());
+    for (file, expect, body) in &blocks {
+        let f = file.to_str().unwrap();
+        if !body.contains("fn main") {
+            let o = xir(&["check", f]);
+            assert!(o.status.success(), "{f}: {}", text(&o.stderr));
+            continue;
+        }
+        let o = xir(&["run", f, "--target", "host", "--no-cache"]);
+        let (out, err) = (text(&o.stdout), text(&o.stderr));
+        match expect {
+            Some(code) => assert!(err.contains(&format!(" {code} ")), "{f}: {err}"),
+            None => {
+                assert!(o.status.success() && err.is_empty(), "{f}: {err}");
+                let want: String = body
+                    .lines()
+                    .filter_map(|l| l.strip_prefix("// prints: "))
+                    .map(|l| format!("{l}\n"))
+                    .collect();
+                assert_eq!(out, want, "{f}");
+            }
+        }
+    }
+}
+
 #[test]
 fn explain_gives_long_form() {
     let o = xir(&["--explain", "E0303"]);
