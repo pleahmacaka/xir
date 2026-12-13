@@ -34,7 +34,13 @@ impl Iface {
             .map(|n| {
                 let s = &self.funcs[*n];
                 let ps: Vec<String> = s.params.iter().map(|p| p.to_string()).collect();
-                format!("{n}({})->{} async={} alias={:?}", ps.join(","), s.ret, s.is_async, s.ret_alias)
+                format!(
+                    "{n}({})->{} async={} alias={:?}",
+                    ps.join(","),
+                    s.ret,
+                    s.is_async,
+                    s.ret_alias
+                )
             })
             .collect::<Vec<_>>()
             .join(";")
@@ -42,13 +48,35 @@ impl Iface {
 }
 
 pub const BUILTINS: &[&str] = &[
-    "len", "buf", "copy", "print", "println", "sleep_ms", "yield_now", "now_ns", "read_file", "write_file",
-    "wait", "is_err", "val", "err", "ok", "fail", "sort", "sum", "count", "find", "edit_distance",
+    "len",
+    "buf",
+    "copy",
+    "print",
+    "println",
+    "sleep_ms",
+    "yield_now",
+    "now_ns",
+    "read_file",
+    "write_file",
+    "wait",
+    "is_err",
+    "val",
+    "err",
+    "ok",
+    "fail",
+    "sort",
+    "sum",
+    "count",
+    "find",
+    "edit_distance",
 ];
 
 /// Builtins that suspend the calling task.
 pub fn builtin_suspends(name: &str) -> bool {
-    matches!(name, "sleep_ms" | "yield_now" | "read_file" | "write_file" | "wait")
+    matches!(
+        name,
+        "sleep_ms" | "yield_now" | "read_file" | "write_file" | "wait"
+    )
 }
 
 struct Var {
@@ -78,15 +106,28 @@ struct Checker<'a> {
     suspenders: Vec<Suspender>,
 }
 
-pub fn check(m: &mut Module, ifaces: &HashMap<String, Iface>, is_module: bool, diags: &mut Diags) -> Sigs {
+pub fn check(
+    m: &mut Module,
+    ifaces: &HashMap<String, Iface>,
+    is_module: bool,
+    diags: &mut Diags,
+) -> Sigs {
     if is_module {
         for (u, span) in &m.uses {
-            diags.err(*span, "E0902", format!("module cannot `use {u}`; only the main module uses modules"));
+            diags.err(
+                *span,
+                "E0902",
+                format!("module cannot `use {u}`; only the main module uses modules"),
+            );
         }
     }
     for (u, span) in &m.uses {
         if !ifaces.contains_key(u) {
-            diags.err(*span, "E0903", format!("module `{u}` not found (expected {u}.xr next to the main file)"));
+            diags.err(
+                *span,
+                "E0903",
+                format!("module `{u}` not found (expected {u}.xr next to the main file)"),
+            );
         }
     }
     let mut sigs = Sigs::new();
@@ -117,12 +158,18 @@ pub fn check(m: &mut Module, ifaces: &HashMap<String, Iface>, is_module: bool, d
     if let Some(f) = m.funcs.iter().find(|f| f.name == "main") {
         let ok_ret = matches!(f.ret, Ty::Unit) || f.ret == I32;
         if !f.params.is_empty() || !ok_ret || f.body.is_none() {
-            diags.err(f.span, "E0219", "main must be `fn main()` or `fn main() -> i32`");
+            diags.err(
+                f.span,
+                "E0219",
+                "main must be `fn main()` or `fn main() -> i32`",
+            );
         }
     }
     let mut suspenders: HashMap<String, Vec<Suspender>> = HashMap::new();
     for f in &mut m.funcs {
-        let Some(body) = f.body.as_mut() else { continue };
+        let Some(body) = f.body.as_mut() else {
+            continue;
+        };
         let mut c = Checker {
             sigs: &sigs,
             ifaces,
@@ -136,15 +183,27 @@ pub fn check(m: &mut Module, ifaces: &HashMap<String, Iface>, is_module: bool, d
         };
         for p in &mut f.params {
             if c.scopes[0].contains_key(&p.name) {
-                c.diags.err(p.span, "E0203", format!("duplicate parameter `{}`", p.name));
+                c.diags
+                    .err(p.span, "E0203", format!("duplicate parameter `{}`", p.name));
             }
             p.id = c.fresh();
-            c.scopes[0].insert(p.name.clone(), Var { id: p.id, ty: p.ty.clone(), mutable: false });
+            c.scopes[0].insert(
+                p.name.clone(),
+                Var {
+                    id: p.id,
+                    ty: p.ty.clone(),
+                    mutable: false,
+                },
+            );
         }
         c.block(body, false);
         suspenders.insert(f.name.clone(), std::mem::take(&mut c.suspenders));
         if f.ret != Ty::Unit && !terminates(body) {
-            diags.err(f.span, "E0212", format!("function `{}` can reach its end without `ret`", f.name));
+            diags.err(
+                f.span,
+                "E0212",
+                format!("function `{}` can reach its end without `ret`", f.name),
+            );
         }
     }
     infer_async(m, &mut sigs, &suspenders, ifaces, diags);
@@ -156,17 +215,34 @@ fn check_slot_ty(t: &Ty, span: Span, ext: bool, diags: &mut Diags) {
     if t.has_task() {
         diags.err(span, "E0602", format!("`{t}` cannot be a parameter or return type: task handles stay in the scope that spawned them"));
     } else if matches!(t, Ty::Array(..)) {
-        diags.err(span, "E0215", format!("array type `{t}` cannot be a parameter or return type; use buf[T]"));
+        diags.err(
+            span,
+            "E0215",
+            format!("array type `{t}` cannot be a parameter or return type; use buf[T]"),
+        );
     } else if ext && !t.is_scalar() {
-        diags.err(span, "E0215", format!("`ext fn` takes and returns scalars only, found `{t}`"));
+        diags.err(
+            span,
+            "E0215",
+            format!("`ext fn` takes and returns scalars only, found `{t}`"),
+        );
     }
 }
 
 /// A function is async if it suspends directly or calls something async. `sync fn` asserts it is not.
-fn infer_async(m: &Module, sigs: &mut Sigs, susp: &HashMap<String, Vec<Suspender>>, ifaces: &HashMap<String, Iface>, diags: &mut Diags) {
+fn infer_async(
+    m: &Module,
+    sigs: &mut Sigs,
+    susp: &HashMap<String, Vec<Suspender>>,
+    ifaces: &HashMap<String, Iface>,
+    diags: &mut Diags,
+) {
     let direct = |s: &Suspender| match s {
         Suspender::Builtin(_) | Suspender::Spawn(_) => true,
-        Suspender::Module(_, m, f) => ifaces.get(m).and_then(|i| i.funcs.get(f)).is_some_and(|s| s.is_async),
+        Suspender::Module(_, m, f) => ifaces
+            .get(m)
+            .and_then(|i| i.funcs.get(f))
+            .is_some_and(|s| s.is_async),
         Suspender::Call(..) => false,
     };
     loop {
@@ -175,7 +251,10 @@ fn infer_async(m: &Module, sigs: &mut Sigs, susp: &HashMap<String, Vec<Suspender
             if sigs[name].is_async {
                 continue;
             }
-            let is = list.iter().any(|s| direct(s) || matches!(s, Suspender::Call(_, c) if sigs.get(c).is_some_and(|g| g.is_async)));
+            let is = list.iter().any(|s| {
+                direct(s)
+                    || matches!(s, Suspender::Call(_, c) if sigs.get(c).is_some_and(|g| g.is_async))
+            });
             if is {
                 sigs.get_mut(name).unwrap().is_async = true;
                 changed = true;
@@ -187,12 +266,15 @@ fn infer_async(m: &Module, sigs: &mut Sigs, susp: &HashMap<String, Vec<Suspender
     }
     for f in &m.funcs {
         if f.sync_decl && sigs[&f.name].is_async {
-            let first = susp[&f.name]
-                .iter()
-                .find(|s| direct(s) || matches!(s, Suspender::Call(_, c) if sigs.get(c).is_some_and(|g| g.is_async)));
+            let first = susp[&f.name].iter().find(|s| {
+                direct(s)
+                    || matches!(s, Suspender::Call(_, c) if sigs.get(c).is_some_and(|g| g.is_async))
+            });
             let (span, what) = match first {
                 Some(Suspender::Builtin(s)) => (*s, "a suspending builtin".to_string()),
-                Some(Suspender::Spawn(s)) => (*s, "`spawn` (the scope joins its tasks)".to_string()),
+                Some(Suspender::Spawn(s)) => {
+                    (*s, "`spawn` (the scope joins its tasks)".to_string())
+                }
                 Some(Suspender::Module(s, m, g)) => (*s, format!("async `{m}.{g}`")),
                 Some(Suspender::Call(s, c)) => (*s, format!("async `{c}`")),
                 None => (f.span, "a suspending call".to_string()),
@@ -222,8 +304,12 @@ fn stmt_terminates(s: &Stmt) -> bool {
     match &s.kind {
         StmtKind::Ret(_) => true,
         StmtKind::Block(b) => terminates(b),
-        StmtKind::If { then, els: Some(e), .. } => terminates(then) && terminates(e),
-        StmtKind::While { cond, body, .. } => matches!(cond.kind, ExprKind::Bool(true)) && !has_break(body),
+        StmtKind::If {
+            then, els: Some(e), ..
+        } => terminates(then) && terminates(e),
+        StmtKind::While { cond, body, .. } => {
+            matches!(cond.kind, ExprKind::Bool(true)) && !has_break(body)
+        }
         _ => false,
     }
 }
@@ -261,13 +347,20 @@ impl Checker<'_> {
 
     fn mismatch(&mut self, span: Span, want: &Ty, got: &Ty) {
         if !compatible(want, got) {
-            self.diags.err(span, "E0204", format!("expected `{want}`, found `{got}`"));
+            self.diags
+                .err(span, "E0204", format!("expected `{want}`, found `{got}`"));
         }
     }
 
     fn stmt(&mut self, s: &mut Stmt) {
         match &mut s.kind {
-            StmtKind::Let { name, id, mutable, ty, init } => {
+            StmtKind::Let {
+                name,
+                id,
+                mutable,
+                ty,
+                init,
+            } => {
                 if let Some(t) = ty.as_ref() {
                     self.valid_ty(t, init.span);
                 }
@@ -281,10 +374,15 @@ impl Checker<'_> {
                     None => t,
                 };
                 if decl == Ty::Unit {
-                    self.diags.err(init.span, "E0204", "cannot bind a unit value");
+                    self.diags
+                        .err(init.span, "E0204", "cannot bind a unit value");
                 }
                 *id = self.fresh();
-                let v = Var { id: *id, ty: decl, mutable: *mutable };
+                let v = Var {
+                    id: *id,
+                    ty: decl,
+                    mutable: *mutable,
+                };
                 self.scopes.last_mut().unwrap().insert(name.clone(), v);
             }
             StmtKind::Assign { target, value } => {
@@ -296,12 +394,18 @@ impl Checker<'_> {
                 }
                 let root = place_root(target).map(str::to_string);
                 match &root {
-                    None => self.diags.err(target.span, "E0104", "invalid assignment target"),
+                    None => self
+                        .diags
+                        .err(target.span, "E0104", "invalid assignment target"),
                     Some(r) => {
                         if let Some(v) = self.lookup(r)
                             && !v.mutable
                         {
-                            self.diags.err(target.span, "E0208", format!("cannot assign to immutable `{r}`"));
+                            self.diags.err(
+                                target.span,
+                                "E0208",
+                                format!("cannot assign to immutable `{r}`"),
+                            );
                         }
                     }
                 }
@@ -323,17 +427,23 @@ impl Checker<'_> {
             }
             StmtKind::Break | StmtKind::Continue => {
                 if self.loop_depth == 0 {
-                    self.diags.err(s.span, "E0211", "`break`/`continue` outside of `while`");
+                    self.diags
+                        .err(s.span, "E0211", "`break`/`continue` outside of `while`");
                 }
             }
             StmtKind::Ret(v) => {
                 let ret = self.ret.clone();
                 match (v, &ret) {
                     (None, Ty::Unit) => {}
-                    (None, t) => self.diags.err(s.span, "E0213", format!("`ret` needs a value of type `{t}`")),
+                    (None, t) => self.diags.err(
+                        s.span,
+                        "E0213",
+                        format!("`ret` needs a value of type `{t}`"),
+                    ),
                     (Some(e), Ty::Unit) => {
                         self.expr(e, None);
-                        self.diags.err(e.span, "E0213", "unit function cannot return a value");
+                        self.diags
+                            .err(e.span, "E0213", "unit function cannot return a value");
                     }
                     (Some(e), t) => {
                         let et = self.expr(e, Some(t));
@@ -343,8 +453,12 @@ impl Checker<'_> {
             }
             StmtKind::Expr(e) => {
                 self.expr(e, None);
-                if !matches!(e.kind, ExprKind::Call(..) | ExprKind::Spawn(_) | ExprKind::Try(_)) {
-                    self.diags.err(e.span, "E0214", "expression result is unused");
+                if !matches!(
+                    e.kind,
+                    ExprKind::Call(..) | ExprKind::Spawn(_) | ExprKind::Try(_)
+                ) {
+                    self.diags
+                        .err(e.span, "E0214", "expression result is unused");
                 }
             }
             StmtKind::Block(b) => self.block(b, true),
@@ -354,14 +468,23 @@ impl Checker<'_> {
     /// Element and wrapper rules for declared types.
     fn valid_ty(&mut self, t: &Ty, span: Span) {
         match t {
-            Ty::Buf(e) if !e.is_scalar() => self.diags.err(span, "E0215", format!("buf elements must be scalars, found `{e}`")),
-            Ty::Array(e, _) if !e.is_plain() => {
-                self.diags.err(span, "E0215", format!("array elements must be scalars or arrays, found `{e}`"))
-            }
+            Ty::Buf(e) if !e.is_scalar() => self.diags.err(
+                span,
+                "E0215",
+                format!("buf elements must be scalars, found `{e}`"),
+            ),
+            Ty::Array(e, _) if !e.is_plain() => self.diags.err(
+                span,
+                "E0215",
+                format!("array elements must be scalars or arrays, found `{e}`"),
+            ),
             Ty::Res(e) if matches!(**e, Ty::Unit | Ty::Res(_)) || e.has_task() => {
-                self.diags.err(span, "E0215", format!("invalid res payload `{e}`"))
+                self.diags
+                    .err(span, "E0215", format!("invalid res payload `{e}`"))
             }
-            Ty::Task(e) if e.has_task() => self.diags.err(span, "E0602", "a task cannot return a task"),
+            Ty::Task(e) if e.has_task() => {
+                self.diags.err(span, "E0602", "a task cannot return a task")
+            }
             _ => {}
         }
     }
@@ -369,7 +492,11 @@ impl Checker<'_> {
     fn cond(&mut self, e: &mut Expr) {
         let t = self.expr(e, Some(&Ty::Bool));
         if !compatible(&t, &Ty::Bool) {
-            self.diags.err(e.span, "E0204", format!("condition must be `bool`, found `{t}`"));
+            self.diags.err(
+                e.span,
+                "E0204",
+                format!("condition must be `bool`, found `{t}`"),
+            );
         }
     }
 
@@ -395,7 +522,11 @@ impl Checker<'_> {
                 if let Ty::Int(it) = t
                     && (*v > i128::MAX as u128 || *v as i128 > it.max())
                 {
-                    self.diags.err(span, "E0210", format!("literal `{v}` does not fit in `{t}`"));
+                    self.diags.err(
+                        span,
+                        "E0210",
+                        format!("literal `{v}` does not fit in `{t}`"),
+                    );
                 }
                 t
             }
@@ -412,21 +543,32 @@ impl Checker<'_> {
                     v.ty.clone()
                 }
                 None => {
-                    self.diags.err(span, "E0201", format!("unknown variable `{name}`"));
+                    self.diags
+                        .err(span, "E0201", format!("unknown variable `{name}`"));
                     Ty::Err
                 }
             },
             ExprKind::Unary(UnOp::Neg, inner) if matches!(inner.kind, ExprKind::Int(..)) => {
-                let ExprKind::Int(v, suffix) = &inner.kind else { unreachable!() };
+                let ExprKind::Int(v, suffix) = &inner.kind else {
+                    unreachable!()
+                };
                 let (v, suffix) = (*v, suffix.clone());
                 let t = self.int_lit_ty(&suffix, expect);
                 inner.ty = t.clone();
                 match &t {
                     Ty::Int(it) if !it.signed => {
-                        self.diags.err(span, "E0206", format!("unary `-` is not defined for `{t}`"));
+                        self.diags.err(
+                            span,
+                            "E0206",
+                            format!("unary `-` is not defined for `{t}`"),
+                        );
                     }
                     Ty::Int(it) if v > i128::MAX as u128 || v as i128 > -it.min() => {
-                        self.diags.err(span, "E0210", format!("literal `-{v}` does not fit in `{t}`"));
+                        self.diags.err(
+                            span,
+                            "E0210",
+                            format!("literal `-{v}` does not fit in `{t}`"),
+                        );
                     }
                     _ => {}
                 }
@@ -435,12 +577,18 @@ impl Checker<'_> {
             ExprKind::Unary(op, inner) => {
                 let t = self.expr(inner, expect);
                 let ok = match op {
-                    UnOp::Neg => matches!(t, Ty::Int(IntTy { signed: true, .. }) | Ty::F32 | Ty::F64),
+                    UnOp::Neg => {
+                        matches!(t, Ty::Int(IntTy { signed: true, .. }) | Ty::F32 | Ty::F64)
+                    }
                     UnOp::Not => t == Ty::Bool,
                 };
                 if !ok && !t.is_err() {
                     let sym = if *op == UnOp::Neg { "-" } else { "!" };
-                    self.diags.err(span, "E0206", format!("unary `{sym}` is not defined for `{t}`"));
+                    self.diags.err(
+                        span,
+                        "E0206",
+                        format!("unary `{sym}` is not defined for `{t}`"),
+                    );
                     return Ty::Err;
                 }
                 t
@@ -451,7 +599,11 @@ impl Checker<'_> {
                     for side in [l, r] {
                         let t = self.expr(side, Some(&Ty::Bool));
                         if !compatible(&t, &Ty::Bool) {
-                            self.diags.err(side.span, "E0204", format!("`{}` needs `bool`, found `{t}`", op.sym()));
+                            self.diags.err(
+                                side.span,
+                                "E0204",
+                                format!("`{}` needs `bool`, found `{t}`", op.sym()),
+                            );
                         }
                     }
                     return Ty::Bool;
@@ -468,23 +620,37 @@ impl Checker<'_> {
                     return if op.is_cmp() { Ty::Bool } else { Ty::Err };
                 }
                 if lt != rt {
-                    self.diags.err(span, "E0204", format!("`{}` operands differ: `{lt}` and `{rt}`", op.sym()));
+                    self.diags.err(
+                        span,
+                        "E0204",
+                        format!("`{}` operands differ: `{lt}` and `{rt}`", op.sym()),
+                    );
                     return Ty::Err;
                 }
                 if !lt.is_scalar() {
-                    self.diags.err(span, "E0215", format!("`{lt}` does not support `{}`", op.sym()));
+                    self.diags.err(
+                        span,
+                        "E0215",
+                        format!("`{lt}` does not support `{}`", op.sym()),
+                    );
                     return Ty::Err;
                 }
                 use BinOp::*;
                 let ok = match op {
-                    Add | Sub | Mul | Div | Rem | Lt | Le | Gt | Ge => matches!(lt, Ty::Int(_) | Ty::F32 | Ty::F64),
+                    Add | Sub | Mul | Div | Rem | Lt | Le | Gt | Ge => {
+                        matches!(lt, Ty::Int(_) | Ty::F32 | Ty::F64)
+                    }
                     And | Or | Xor => matches!(lt, Ty::Int(_) | Ty::Bool),
                     Shl | Shr => matches!(lt, Ty::Int(_)),
                     Eq | Ne => true,
                     LAnd | LOr => unreachable!(),
                 };
                 if !ok {
-                    self.diags.err(span, "E0206", format!("`{}` is not defined for `{lt}`", op.sym()));
+                    self.diags.err(
+                        span,
+                        "E0206",
+                        format!("`{}` is not defined for `{lt}`", op.sym()),
+                    );
                     return Ty::Err;
                 }
                 if op.is_cmp() { Ty::Bool } else { lt }
@@ -500,7 +666,8 @@ impl Checker<'_> {
                         | (Ty::Err, _)
                 );
                 if !ok {
-                    self.diags.err(span, "E0209", format!("cannot cast `{from}` to `{to}`"));
+                    self.diags
+                        .err(span, "E0209", format!("cannot cast `{from}` to `{to}`"));
                     return Ty::Err;
                 }
                 to
@@ -510,7 +677,9 @@ impl Checker<'_> {
                 self.call(&callee, args, expect, span)
             }
             ExprKind::Spawn(call) => {
-                let ExprKind::Call(callee, _) = &call.kind else { unreachable!() };
+                let ExprKind::Call(callee, _) = &call.kind else {
+                    unreachable!()
+                };
                 let ok = match callee {
                     Callee::Named(n) => self.sigs.get(n).is_some_and(|s| !s.ext),
                     Callee::Module(..) => true,
@@ -518,7 +687,11 @@ impl Checker<'_> {
                 self.suspenders.push(Suspender::Spawn(span));
                 let t = self.expr(call, None);
                 if !ok {
-                    self.diags.err(span, "E0225", "`spawn` needs a Xir function (not a builtin or `ext fn`)");
+                    self.diags.err(
+                        span,
+                        "E0225",
+                        "`spawn` needs a Xir function (not a builtin or `ext fn`)",
+                    );
                     return Ty::Err;
                 }
                 if t.is_err() {
@@ -529,13 +702,21 @@ impl Checker<'_> {
             ExprKind::Try(inner) => {
                 let t = self.expr(inner, None);
                 if !matches!(self.ret, Ty::Res(_)) {
-                    self.diags.err(span, "E0223", format!("`?` needs the function to return `res[..]`, it returns `{}`", self.ret));
+                    self.diags.err(
+                        span,
+                        "E0223",
+                        format!(
+                            "`?` needs the function to return `res[..]`, it returns `{}`",
+                            self.ret
+                        ),
+                    );
                 }
                 match t {
                     Ty::Res(v) => *v,
                     Ty::Err => Ty::Err,
                     t => {
-                        self.diags.err(span, "E0204", format!("`?` needs `res[..]`, found `{t}`"));
+                        self.diags
+                            .err(span, "E0204", format!("`?` needs `res[..]`, found `{t}`"));
                         Ty::Err
                     }
                 }
@@ -543,18 +724,30 @@ impl Checker<'_> {
             ExprKind::Index(base, idx) => {
                 let bt = self.expr(base, None);
                 if matches!(bt, Ty::Array(..)) && place_root(base).is_none() {
-                    self.diags.err(base.span, "E0217", "indexed array must be a variable or an element of one");
+                    self.diags.err(
+                        base.span,
+                        "E0217",
+                        "indexed array must be a variable or an element of one",
+                    );
                 }
                 let it = self.expr(idx, None);
                 if !matches!(it, Ty::Int(_) | Ty::Err) {
-                    self.diags.err(idx.span, "E0204", format!("index must be an integer, found `{it}`"));
+                    self.diags.err(
+                        idx.span,
+                        "E0204",
+                        format!("index must be an integer, found `{it}`"),
+                    );
                 }
                 match bt {
                     Ty::Array(elem, n) => {
                         if let ExprKind::Int(v, _) = idx.kind
                             && v >= n as u128
                         {
-                            self.diags.err(idx.span, "E0221", format!("index {v} is out of bounds for length {n}"));
+                            self.diags.err(
+                                idx.span,
+                                "E0221",
+                                format!("index {v} is out of bounds for length {n}"),
+                            );
                         }
                         *elem
                     }
@@ -578,7 +771,11 @@ impl Checker<'_> {
                     match &et {
                         None => et = Some(t),
                         Some(want) if !compatible(want, &t) => {
-                            self.diags.err(el.span, "E0204", format!("expected `{want}`, found `{t}`"));
+                            self.diags.err(
+                                el.span,
+                                "E0204",
+                                format!("expected `{want}`, found `{t}`"),
+                            );
                         }
                         _ => {}
                     }
@@ -586,12 +783,20 @@ impl Checker<'_> {
                 if let Some(n) = n_hint
                     && n != elems.len() as u64
                 {
-                    self.diags.err(span, "E0218", format!("array literal has {} elements, type needs {n}", elems.len()));
+                    self.diags.err(
+                        span,
+                        "E0218",
+                        format!("array literal has {} elements, type needs {n}", elems.len()),
+                    );
                     return Ty::Err;
                 }
                 let et = et.unwrap_or(Ty::Err);
                 if !et.is_plain() && !et.is_err() {
-                    self.diags.err(span, "E0215", format!("array elements must be scalars or arrays, found `{et}`"));
+                    self.diags.err(
+                        span,
+                        "E0215",
+                        format!("array elements must be scalars or arrays, found `{et}`"),
+                    );
                     return Ty::Err;
                 }
                 Ty::Array(Box::new(et), elems.len() as u64)
@@ -606,11 +811,19 @@ impl Checker<'_> {
                 if let Some(Ty::Array(_, want)) = expect
                     && *want != n
                 {
-                    self.diags.err(span, "E0218", format!("array has {n} elements, type needs {want}"));
+                    self.diags.err(
+                        span,
+                        "E0218",
+                        format!("array has {n} elements, type needs {want}"),
+                    );
                     return Ty::Err;
                 }
                 if !et.is_plain() && !et.is_err() {
-                    self.diags.err(span, "E0215", format!("array elements must be scalars or arrays, found `{et}`"));
+                    self.diags.err(
+                        span,
+                        "E0215",
+                        format!("array elements must be scalars or arrays, found `{et}`"),
+                    );
                     return Ty::Err;
                 }
                 Ty::Array(Box::new(et), n)
@@ -620,7 +833,11 @@ impl Checker<'_> {
 
     fn args_against(&mut self, name: &str, params: &[Ty], args: &mut [Expr], span: Span) {
         if params.len() != args.len() {
-            let msg = format!("`{name}` takes {} argument(s), got {}", params.len(), args.len());
+            let msg = format!(
+                "`{name}` takes {} argument(s), got {}",
+                params.len(),
+                args.len()
+            );
             self.diags.err(span, "E0205", msg);
         }
         for (i, a) in args.iter_mut().enumerate() {
@@ -636,16 +853,25 @@ impl Checker<'_> {
         match callee {
             Callee::Module(m, f) => {
                 if !self.uses.iter().any(|(u, _)| u == m) {
-                    self.diags.err(span, "E0903", format!("module `{m}` is not imported; add `use {m}`"));
+                    self.diags.err(
+                        span,
+                        "E0903",
+                        format!("module `{m}` is not imported; add `use {m}`"),
+                    );
                     return Ty::Err;
                 }
                 let Some(sig) = self.ifaces.get(m).and_then(|i| i.funcs.get(f)).cloned() else {
                     if self.ifaces.contains_key(m) {
-                        self.diags.err(span, "E0202", format!("module `{m}` has no function `{f}`"));
+                        self.diags.err(
+                            span,
+                            "E0202",
+                            format!("module `{m}` has no function `{f}`"),
+                        );
                     }
                     return Ty::Err;
                 };
-                self.suspenders.push(Suspender::Module(span, m.clone(), f.clone()));
+                self.suspenders
+                    .push(Suspender::Module(span, m.clone(), f.clone()));
                 self.args_against(&format!("{m}.{f}"), &sig.params, args, span);
                 sig.ret
             }
@@ -661,7 +887,8 @@ impl Checker<'_> {
                     }
                     return self.builtin(name, args, expect, span);
                 }
-                self.diags.err(span, "E0202", format!("unknown function `{name}`"));
+                self.diags
+                    .err(span, "E0202", format!("unknown function `{name}`"));
                 for a in args.iter_mut() {
                     self.expr(a, None);
                 }
@@ -672,7 +899,11 @@ impl Checker<'_> {
 
     fn arity(&mut self, name: &str, args: &[Expr], n: usize, span: Span) -> bool {
         if args.len() != n {
-            self.diags.err(span, "E0205", format!("`{name}` takes {n} argument(s), got {}", args.len()));
+            self.diags.err(
+                span,
+                "E0205",
+                format!("`{name}` takes {n} argument(s), got {}", args.len()),
+            );
             return false;
         }
         true
@@ -680,7 +911,8 @@ impl Checker<'_> {
 
     fn want(&mut self, a: &Expr, t: &Ty, ok: bool, what: &str) {
         if !ok && !t.is_err() {
-            self.diags.err(a.span, "E0204", format!("expected {what}, found `{t}`"));
+            self.diags
+                .err(a.span, "E0204", format!("expected {what}, found `{t}`"));
         }
     }
 
@@ -688,7 +920,8 @@ impl Checker<'_> {
         let n = match name {
             "print" | "println" => args.len(),
             "yield_now" | "now_ns" => 0,
-            "len" | "sleep_ms" | "read_file" | "wait" | "is_err" | "val" | "err" | "ok" | "fail" | "sort" | "sum" => 1,
+            "len" | "sleep_ms" | "read_file" | "wait" | "is_err" | "val" | "err" | "ok"
+            | "fail" | "sort" | "sum" => 1,
             _ => 2,
         };
         if !self.arity(name, args, n, span) {
@@ -702,13 +935,23 @@ impl Checker<'_> {
             "print" | "println" => {
                 for a in args.iter_mut() {
                     let t = self.expr(a, None);
-                    self.want(a, &t, t.is_scalar() || t.is_bytes(), "a scalar, `str` or `buf[u8]`");
+                    self.want(
+                        a,
+                        &t,
+                        t.is_scalar() || t.is_bytes(),
+                        "a scalar, `str` or `buf[u8]`",
+                    );
                 }
                 Ty::Unit
             }
             "len" => {
                 let t = self.expr(&mut args[0], None);
-                self.want(&args[0], &t, matches!(t, Ty::Buf(_) | Ty::Str | Ty::Array(..)), "an array, `buf` or `str`");
+                self.want(
+                    &args[0],
+                    &t,
+                    matches!(t, Ty::Buf(_) | Ty::Str | Ty::Array(..)),
+                    "an array, `buf` or `str`",
+                );
                 I64
             }
             "buf" => {
@@ -720,7 +963,11 @@ impl Checker<'_> {
                 };
                 let vt = self.expr(&mut args[1], hint.as_ref());
                 self.want(&args[1], &vt, vt.is_scalar(), "a scalar fill value");
-                if vt.is_err() { Ty::Err } else { Ty::Buf(Box::new(vt)) }
+                if vt.is_err() {
+                    Ty::Err
+                } else {
+                    Ty::Buf(Box::new(vt))
+                }
             }
             "copy" => {
                 let dt = self.expr(&mut args[0], None);

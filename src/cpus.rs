@@ -319,76 +319,404 @@ pub const X86_64_FEATURES: &[&str] = &[
 ];
 /// Features each CPU implies (CPUs clang does not accept for -march are absent).
 pub const X86_64_IMPLIED: &[(&str, &[&str])] = &[
-    ("alderlake", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
+    (
+        "alderlake",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
     ("amdfam10", &["sse3", "popcnt", "cx16", "sahf", "lzcnt"]),
-    ("arrowlake", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
-    ("arrowlake-s", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
+    (
+        "arrowlake",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
+    (
+        "arrowlake-s",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
     ("athlon-fx", &[]),
     ("athlon64", &[]),
     ("athlon64-sse3", &["sse3"]),
     ("atom", &["sse3", "ssse3", "cx16", "sahf", "movbe"]),
     ("barcelona", &["sse3", "popcnt", "cx16", "sahf", "lzcnt"]),
-    ("bdver1", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "lzcnt", "xsave"]),
-    ("bdver2", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "bmi", "fma", "f16c", "lzcnt", "xsave"]),
-    ("bdver3", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "bmi", "fma", "f16c", "lzcnt", "xsave"]),
-    ("bdver4", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
+    (
+        "bdver1",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "lzcnt", "xsave",
+        ],
+    ),
+    (
+        "bdver2",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "bmi", "fma",
+            "f16c", "lzcnt", "xsave",
+        ],
+    ),
+    (
+        "bdver3",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "bmi", "fma",
+            "f16c", "lzcnt", "xsave",
+        ],
+    ),
+    (
+        "bdver4",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
     ("bonnell", &["sse3", "ssse3", "cx16", "sahf", "movbe"]),
-    ("broadwell", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
-    ("btver1", &["sse3", "ssse3", "popcnt", "cx16", "sahf", "lzcnt"]),
-    ("btver2", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "bmi", "f16c", "lzcnt", "movbe", "xsave"]),
-    ("cannonlake", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"]),
-    ("cascadelake", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"]),
-    ("clearwaterforest", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
-    ("cooperlake", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"]),
-    ("core-avx-i", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "f16c", "xsave"]),
-    ("core-avx2", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
+    (
+        "broadwell",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
+    (
+        "btver1",
+        &["sse3", "ssse3", "popcnt", "cx16", "sahf", "lzcnt"],
+    ),
+    (
+        "btver2",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "bmi", "f16c",
+            "lzcnt", "movbe", "xsave",
+        ],
+    ),
+    (
+        "cannonlake",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd",
+            "avx512dq", "avx512vl",
+        ],
+    ),
+    (
+        "cascadelake",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd",
+            "avx512dq", "avx512vl",
+        ],
+    ),
+    (
+        "clearwaterforest",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
+    (
+        "cooperlake",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd",
+            "avx512dq", "avx512vl",
+        ],
+    ),
+    (
+        "core-avx-i",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "f16c", "xsave",
+        ],
+    ),
+    (
+        "core-avx2",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
     ("core2", &["sse3", "ssse3", "cx16", "sahf"]),
-    ("corei7", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf"]),
-    ("corei7-avx", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "xsave"]),
-    ("emeraldrapids", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"]),
-    ("goldmont", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "movbe", "xsave"]),
-    ("goldmont-plus", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "movbe", "xsave"]),
-    ("gracemont", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
-    ("grandridge", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
-    ("graniterapids", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"]),
-    ("graniterapids-d", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"]),
-    ("haswell", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
-    ("icelake-client", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"]),
-    ("icelake-server", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"]),
-    ("ivybridge", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "f16c", "xsave"]),
+    (
+        "corei7",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf",
+        ],
+    ),
+    (
+        "corei7-avx",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "xsave",
+        ],
+    ),
+    (
+        "emeraldrapids",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd",
+            "avx512dq", "avx512vl",
+        ],
+    ),
+    (
+        "goldmont",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "movbe", "xsave",
+        ],
+    ),
+    (
+        "goldmont-plus",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "movbe", "xsave",
+        ],
+    ),
+    (
+        "gracemont",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
+    (
+        "grandridge",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
+    (
+        "graniterapids",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd",
+            "avx512dq", "avx512vl",
+        ],
+    ),
+    (
+        "graniterapids-d",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd",
+            "avx512dq", "avx512vl",
+        ],
+    ),
+    (
+        "haswell",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
+    (
+        "icelake-client",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd",
+            "avx512dq", "avx512vl",
+        ],
+    ),
+    (
+        "icelake-server",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd",
+            "avx512dq", "avx512vl",
+        ],
+    ),
+    (
+        "ivybridge",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "f16c", "xsave",
+        ],
+    ),
     ("k8", &[]),
     ("k8-sse3", &["sse3"]),
-    ("knl", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512cd"]),
-    ("knm", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512cd"]),
-    ("lunarlake", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
-    ("meteorlake", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
-    ("nehalem", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf"]),
+    (
+        "knl",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512cd",
+        ],
+    ),
+    (
+        "knm",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512cd",
+        ],
+    ),
+    (
+        "lunarlake",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
+    (
+        "meteorlake",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
+    (
+        "nehalem",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf",
+        ],
+    ),
     ("nocona", &["sse3", "cx16"]),
     ("opteron", &[]),
     ("opteron-sse3", &["sse3"]),
-    ("pantherlake", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
+    (
+        "pantherlake",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
     ("penryn", &["sse3", "ssse3", "sse4.1", "cx16", "sahf"]),
-    ("raptorlake", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
-    ("rocketlake", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"]),
-    ("sandybridge", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "xsave"]),
-    ("sapphirerapids", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"]),
-    ("sierraforest", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
-    ("silvermont", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "movbe"]),
-    ("skx", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"]),
-    ("skylake", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
-    ("skylake-avx512", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"]),
-    ("slm", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "movbe"]),
-    ("tigerlake", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"]),
-    ("tremont", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "movbe", "xsave"]),
-    ("westmere", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf"]),
+    (
+        "raptorlake",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
+    (
+        "rocketlake",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd",
+            "avx512dq", "avx512vl",
+        ],
+    ),
+    (
+        "sandybridge",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "xsave",
+        ],
+    ),
+    (
+        "sapphirerapids",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd",
+            "avx512dq", "avx512vl",
+        ],
+    ),
+    (
+        "sierraforest",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
+    (
+        "silvermont",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "movbe",
+        ],
+    ),
+    (
+        "skx",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd",
+            "avx512dq", "avx512vl",
+        ],
+    ),
+    (
+        "skylake",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
+    (
+        "skylake-avx512",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd",
+            "avx512dq", "avx512vl",
+        ],
+    ),
+    (
+        "slm",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "movbe",
+        ],
+    ),
+    (
+        "tigerlake",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd",
+            "avx512dq", "avx512vl",
+        ],
+    ),
+    (
+        "tremont",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "movbe", "xsave",
+        ],
+    ),
+    (
+        "westmere",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf",
+        ],
+    ),
     ("x86-64", &[]),
-    ("x86-64-v2", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf"]),
-    ("x86-64-v3", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
-    ("x86-64-v4", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"]),
-    ("znver1", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
-    ("znver2", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
-    ("znver3", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave"]),
-    ("znver4", &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi", "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"]),
+    (
+        "x86-64-v2",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf",
+        ],
+    ),
+    (
+        "x86-64-v3",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
+    (
+        "x86-64-v4",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd",
+            "avx512dq", "avx512vl",
+        ],
+    ),
+    (
+        "znver1",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
+    (
+        "znver2",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
+    (
+        "znver3",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave",
+        ],
+    ),
+    (
+        "znver4",
+        &[
+            "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "cx16", "sahf", "avx", "avx2", "bmi",
+            "bmi2", "fma", "f16c", "lzcnt", "movbe", "xsave", "avx512f", "avx512bw", "avx512cd",
+            "avx512dq", "avx512vl",
+        ],
+    ),
 ];
 pub const AARCH64_CPUS: &[&str] = &[
     "a64fx",
@@ -763,17 +1091,32 @@ pub const AARCH64_IMPLIED: &[(&str, &[&str])] = &[
     ("carmel", &["neon", "crc", "aes", "lse"]),
     ("cortex-a34", &["neon", "crc", "aes"]),
     ("cortex-a35", &["neon", "crc", "aes"]),
-    ("cortex-a510", &["neon", "crc", "dotprod", "sve", "sve2", "lse"]),
-    ("cortex-a520", &["neon", "crc", "dotprod", "sve", "sve2", "lse"]),
+    (
+        "cortex-a510",
+        &["neon", "crc", "dotprod", "sve", "sve2", "lse"],
+    ),
+    (
+        "cortex-a520",
+        &["neon", "crc", "dotprod", "sve", "sve2", "lse"],
+    ),
     ("cortex-a53", &["neon", "crc", "aes"]),
     ("cortex-a55", &["neon", "crc", "aes", "dotprod", "lse"]),
     ("cortex-a57", &["neon", "crc", "aes"]),
     ("cortex-a65", &["neon", "crc", "aes", "dotprod", "lse"]),
     ("cortex-a65ae", &["neon", "crc", "aes", "dotprod", "lse"]),
-    ("cortex-a710", &["neon", "crc", "dotprod", "sve", "sve2", "lse"]),
-    ("cortex-a715", &["neon", "crc", "dotprod", "sve", "sve2", "lse"]),
+    (
+        "cortex-a710",
+        &["neon", "crc", "dotprod", "sve", "sve2", "lse"],
+    ),
+    (
+        "cortex-a715",
+        &["neon", "crc", "dotprod", "sve", "sve2", "lse"],
+    ),
     ("cortex-a72", &["neon", "crc", "aes"]),
-    ("cortex-a720", &["neon", "crc", "dotprod", "sve", "sve2", "lse"]),
+    (
+        "cortex-a720",
+        &["neon", "crc", "dotprod", "sve", "sve2", "lse"],
+    ),
     ("cortex-a73", &["neon", "crc", "aes"]),
     ("cortex-a75", &["neon", "crc", "aes", "dotprod", "lse"]),
     ("cortex-a76", &["neon", "crc", "aes", "dotprod", "lse"]),
@@ -784,9 +1127,18 @@ pub const AARCH64_IMPLIED: &[(&str, &[&str])] = &[
     ("cortex-r82", &["neon", "crc", "dotprod", "lse"]),
     ("cortex-x1", &["neon", "crc", "aes", "dotprod", "lse"]),
     ("cortex-x1c", &["neon", "crc", "aes", "dotprod", "lse"]),
-    ("cortex-x2", &["neon", "crc", "dotprod", "sve", "sve2", "lse"]),
-    ("cortex-x3", &["neon", "crc", "dotprod", "sve", "sve2", "lse"]),
-    ("cortex-x4", &["neon", "crc", "dotprod", "sve", "sve2", "lse"]),
+    (
+        "cortex-x2",
+        &["neon", "crc", "dotprod", "sve", "sve2", "lse"],
+    ),
+    (
+        "cortex-x3",
+        &["neon", "crc", "dotprod", "sve", "sve2", "lse"],
+    ),
+    (
+        "cortex-x4",
+        &["neon", "crc", "dotprod", "sve", "sve2", "lse"],
+    ),
     ("cyclone", &["neon", "aes"]),
     ("exynos-m3", &["neon", "crc", "aes"]),
     ("exynos-m4", &["neon", "crc", "aes", "dotprod", "lse"]),
@@ -794,12 +1146,24 @@ pub const AARCH64_IMPLIED: &[(&str, &[&str])] = &[
     ("falkor", &["neon", "crc", "aes"]),
     ("generic", &["neon"]),
     ("kryo", &["neon", "crc", "aes"]),
-    ("neoverse-512tvb", &["neon", "crc", "aes", "dotprod", "sve", "lse"]),
+    (
+        "neoverse-512tvb",
+        &["neon", "crc", "aes", "dotprod", "sve", "lse"],
+    ),
     ("neoverse-e1", &["neon", "crc", "aes", "dotprod", "lse"]),
     ("neoverse-n1", &["neon", "crc", "aes", "dotprod", "lse"]),
-    ("neoverse-n2", &["neon", "crc", "dotprod", "sve", "sve2", "lse"]),
-    ("neoverse-v1", &["neon", "crc", "aes", "dotprod", "sve", "lse"]),
-    ("neoverse-v2", &["neon", "crc", "dotprod", "sve", "sve2", "lse"]),
+    (
+        "neoverse-n2",
+        &["neon", "crc", "dotprod", "sve", "sve2", "lse"],
+    ),
+    (
+        "neoverse-v1",
+        &["neon", "crc", "aes", "dotprod", "sve", "lse"],
+    ),
+    (
+        "neoverse-v2",
+        &["neon", "crc", "dotprod", "sve", "sve2", "lse"],
+    ),
     ("saphira", &["neon", "crc", "aes", "lse"]),
     ("thunderx", &["neon", "crc", "aes"]),
     ("thunderx2t99", &["neon", "crc", "aes", "lse"]),

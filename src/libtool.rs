@@ -20,7 +20,10 @@ pub fn main(a: &Args) {
             let iters = a.iters.unwrap_or(2000);
             let seed = a.seed.unwrap_or(1);
             match fuzz(iters, seed) {
-                Ok(n) => println!("ok fuzz cases={n} variants={} seed={seed}", names().join(",")),
+                Ok(n) => println!(
+                    "ok fuzz cases={n} variants={} seed={seed}",
+                    names().join(",")
+                ),
                 Err(e) => fail(e),
             }
         }
@@ -36,7 +39,10 @@ fn names() -> Vec<&'static str> {
 /// Variants this host can execute.
 fn runnable() -> Vec<Variant> {
     let host = Target::host();
-    xlib::variants().into_iter().filter(|v| v.needs.is_empty() || host.has(v.needs)).collect()
+    xlib::variants()
+        .into_iter()
+        .filter(|v| v.needs.is_empty() || host.has(v.needs))
+        .collect()
 }
 
 fn list() {
@@ -70,7 +76,9 @@ impl Rng {
         match self.below(4) {
             0 => self.below(8) as usize,
             1 => {
-                let edges = [15u64, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 255, 256, 257];
+                let edges = [
+                    15u64, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 255, 256, 257,
+                ];
                 edges[self.below(edges.len() as u64) as usize].min(max) as usize
             }
             _ => self.below(max + 1) as usize,
@@ -92,7 +100,9 @@ fn gen_i64(r: &mut Rng, n: usize) -> Vec<i64> {
 }
 
 fn gen_bytes(r: &mut Rng, n: usize, alphabet: u64) -> Vec<u8> {
-    (0..n).map(|_| (r.below(alphabet) as u8).wrapping_add(b'a')).collect()
+    (0..n)
+        .map(|_| (r.below(alphabet) as u8).wrapping_add(b'a'))
+        .collect()
 }
 
 fn mismatch(f: &str, v: &str, input: String, want: String, got: String) -> String {
@@ -100,7 +110,11 @@ fn mismatch(f: &str, v: &str, input: String, want: String, got: String) -> Strin
 }
 
 fn short<T: std::fmt::Debug>(x: &[T]) -> String {
-    if x.len() <= 24 { format!("{x:?}") } else { format!("{:?}.. (len {})", &x[..24], x.len()) }
+    if x.len() <= 24 {
+        format!("{x:?}")
+    } else {
+        format!("{:?}.. (len {})", &x[..24], x.len())
+    }
 }
 
 /// Run `iters` random cases per function per variant. Returns the number of cases.
@@ -110,7 +124,10 @@ pub fn fuzz(iters: u64, seed: u64) -> Result<u64, String> {
     let mut cases = 0;
     for _ in 0..iters {
         // sort
-        let x = { let n = r.len(700); gen_i64(&mut r, n) };
+        let x = {
+            let n = r.len(700);
+            gen_i64(&mut r, n)
+        };
         let mut want = x.clone();
         if x.len() <= 300 {
             oracle::sort(&mut want);
@@ -121,48 +138,88 @@ pub fn fuzz(iters: u64, seed: u64) -> Result<u64, String> {
             let mut got = x.clone();
             xlib::call_sort(v, &mut got);
             if got != want {
-                return Err(mismatch("sort", v.name, short(&x), short(&want), short(&got)));
+                return Err(mismatch(
+                    "sort",
+                    v.name,
+                    short(&x),
+                    short(&want),
+                    short(&got),
+                ));
             }
         }
         // sum
-        let x = { let n = r.len(300); gen_i64(&mut r, n) };
+        let x = {
+            let n = r.len(300);
+            gen_i64(&mut r, n)
+        };
         let want = oracle::sum(&x);
         for v in &vs {
             let got = xlib::call_sum(v, &x);
             if got != want {
-                return Err(mismatch("sum", v.name, short(&x), format!("{want:?}"), format!("{got:?}")));
+                return Err(mismatch(
+                    "sum",
+                    v.name,
+                    short(&x),
+                    format!("{want:?}"),
+                    format!("{got:?}"),
+                ));
             }
         }
         // count
-        let x = { let n = r.len(2000); let al = 1 + r.below(4); gen_bytes(&mut r, n, al) };
+        let x = {
+            let n = r.len(2000);
+            let al = 1 + r.below(4);
+            gen_bytes(&mut r, n, al)
+        };
         let b = b'a' + r.below(4) as u8;
         let want = oracle::count(&x, b);
         for v in &vs {
             let got = xlib::call_count(v, &x, b);
             if got != want {
-                return Err(mismatch("count", v.name, short(&x), want.to_string(), got.to_string()));
+                return Err(mismatch(
+                    "count",
+                    v.name,
+                    short(&x),
+                    want.to_string(),
+                    got.to_string(),
+                ));
             }
         }
         // find: small alphabets make near-misses and periodic needles common
         let alpha = 1 + r.below(3);
-        let h = { let n = r.len(600); gen_bytes(&mut r, n, alpha) };
+        let h = {
+            let n = r.len(600);
+            gen_bytes(&mut r, n, alpha)
+        };
         let nd = if !h.is_empty() && r.below(2) == 0 {
             let s = r.below(h.len() as u64) as usize;
             let l = r.below((h.len() - s) as u64 + 1).min(70) as usize;
             h[s..s + l].to_vec()
         } else {
-            { let n = r.len(70); gen_bytes(&mut r, n, alpha) }
+            {
+                let n = r.len(70);
+                gen_bytes(&mut r, n, alpha)
+            }
         };
         let want = oracle::find(&h, &nd);
         for v in &vs {
             let got = xlib::call_find(v, &h, &nd);
             if got != want {
-                return Err(mismatch("find", v.name, format!("hay={} needle={}", short(&h), short(&nd)), want.to_string(), got.to_string()));
+                return Err(mismatch(
+                    "find",
+                    v.name,
+                    format!("hay={} needle={}", short(&h), short(&nd)),
+                    want.to_string(),
+                    got.to_string(),
+                ));
             }
         }
         // edit_distance, across the 64-bit block boundary
         let alpha = 2 + r.below(4);
-        let a = { let n = r.len(200); gen_bytes(&mut r, n, alpha) };
+        let a = {
+            let n = r.len(200);
+            gen_bytes(&mut r, n, alpha)
+        };
         let b = if r.below(2) == 0 {
             let mut b = a.clone();
             for _ in 0..r.below(8) {
@@ -180,13 +237,22 @@ pub fn fuzz(iters: u64, seed: u64) -> Result<u64, String> {
             }
             b
         } else {
-            { let n = r.len(200); gen_bytes(&mut r, n, alpha) }
+            {
+                let n = r.len(200);
+                gen_bytes(&mut r, n, alpha)
+            }
         };
         let want = oracle::edit_distance(&a, &b);
         for v in &vs {
             let got = xlib::call_edit(v, &a, &b);
             if got != want {
-                return Err(mismatch("edit_distance", v.name, format!("a={} b={}", short(&a), short(&b)), want.to_string(), got.to_string()));
+                return Err(mismatch(
+                    "edit_distance",
+                    v.name,
+                    format!("a={} b={}", short(&a), short(&b)),
+                    want.to_string(),
+                    got.to_string(),
+                ));
             }
         }
         cases += 5;
@@ -261,7 +327,9 @@ fn measure(c: &Case, v: Option<&Variant>, reps: usize) -> Result<(f64, f64, f64)
                 || {
                     got = match v {
                         Some(v) => xlib::call_sum(v, black_box(&x)),
-                        None => black_box(&x).iter().try_fold(0i64, |a, &b| a.checked_add(b)),
+                        None => black_box(&x)
+                            .iter()
+                            .try_fold(0i64, |a, &b| a.checked_add(b)),
                     }
                 },
                 reps,
@@ -305,7 +373,11 @@ fn measure(c: &Case, v: Option<&Variant>, reps: usize) -> Result<(f64, f64, f64)
                 || {
                     got = match v {
                         Some(v) => xlib::call_find(v, black_box(&h), needle),
-                        None => h.windows(needle.len()).position(|w| w == needle).map(|p| p as i64).unwrap_or(-1),
+                        None => h
+                            .windows(needle.len())
+                            .position(|w| w == needle)
+                            .map(|p| p as i64)
+                            .unwrap_or(-1),
                     }
                 },
                 reps,
@@ -343,7 +415,9 @@ fn measure(c: &Case, v: Option<&Variant>, reps: usize) -> Result<(f64, f64, f64)
 }
 
 pub fn record_path(t: &Target) -> std::path::PathBuf {
-    let dir = std::env::var_os("XIR_PERF_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| "perf".into());
+    let dir = std::env::var_os("XIR_PERF_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| "perf".into());
     dir.join(format!("{}.{}.tsv", t.triple, t.cpu))
 }
 
@@ -356,29 +430,54 @@ fn bench(a: &Args) {
     let mut rows = Vec::new();
     println!("function\tvariant\tsize\tmedian_ns\tmin_ns\tcv\tbaseline_ns\tspeedup");
     let mut noisy = false;
-    for c in cases(a.quick).into_iter().filter(|c| a.file.as_deref().is_none_or(|f| f == c.func)) {
+    for c in cases(a.quick)
+        .into_iter()
+        .filter(|c| a.file.as_deref().is_none_or(|f| f == c.func))
+    {
         let (base, _, _) = measure(&c, None, reps).unwrap_or_else(|e| fail(e));
         for v in runnable() {
-            let (ns, cv, min) = measure(&c, Some(&v), reps).unwrap_or_else(|e| fail(format!("{} {}: {e}", c.func, v.name)));
+            let (ns, cv, min) = measure(&c, Some(&v), reps)
+                .unwrap_or_else(|e| fail(format!("{} {}: {e}", c.func, v.name)));
             noisy |= cv > crate::bench::NOISY_CV;
-            println!("{}\t{}\t{}\t{:.0}\t{:.0}\t{:.3}\t{:.0}\t{:.2}", c.func, v.name, c.size, ns, min, cv, base, base / ns);
+            println!(
+                "{}\t{}\t{}\t{:.0}\t{:.0}\t{:.3}\t{:.0}\t{:.2}",
+                c.func,
+                v.name,
+                c.size,
+                ns,
+                min,
+                cv,
+                base,
+                base / ns
+            );
             rows.push((c.func, v.name, c.size, min, ns, base));
         }
     }
     if noisy {
-        eprintln!("warning: noisy measurement (cv > {}); results are less reliable", crate::bench::NOISY_CV);
+        eprintln!(
+            "warning: noisy measurement (cv > {}); results are less reliable",
+            crate::bench::NOISY_CV
+        );
     }
     let path = record_path(&host);
     if a.gate {
-        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| fail(format!("{} E0404 no perf record: {e}", path.display())));
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| fail(format!("{} E0404 no perf record: {e}", path.display())));
         let mut bad = Vec::new();
         for line in text.lines().skip(1) {
             let p: Vec<&str> = line.split('\t').collect();
             if p.len() < 4 {
                 continue;
             }
-            let (Ok(size), Ok(rec)) = (p[2].parse::<usize>(), p[3].parse::<f64>()) else { continue };
-            let Some(&(func, vname, _, first, _, _)) = rows.iter().find(|r| r.0 == p[0] && r.1 == p[1] && r.2 == size) else { continue };
+            let (Ok(size), Ok(rec)) = (p[2].parse::<usize>(), p[3].parse::<f64>()) else {
+                continue;
+            };
+            let Some(&(func, vname, _, first, _, _)) = rows
+                .iter()
+                .find(|r| r.0 == p[0] && r.1 == p[1] && r.2 == size)
+            else {
+                continue;
+            };
             let mut ns = first;
             // a slow sample may be noise: re-measure up to four times and keep the best minimum
             for _ in 0..4 {
@@ -390,11 +489,20 @@ fn bench(a: &Args) {
                 ns = ns.min(measure(&c, Some(&v), reps).unwrap_or_else(|e| fail(e)).2);
             }
             if ns > rec * (1.0 + GATE_SLOWDOWN) {
-                bad.push(format!("{} {} size={size}: min {ns:.0}ns vs recorded {rec:.0}ns (+{:.0}%)", p[0], p[1], (ns / rec - 1.0) * 100.0));
+                bad.push(format!(
+                    "{} {} size={size}: min {ns:.0}ns vs recorded {rec:.0}ns (+{:.0}%)",
+                    p[0],
+                    p[1],
+                    (ns / rec - 1.0) * 100.0
+                ));
             }
         }
         if !bad.is_empty() {
-            fail(format!("GATE regression over {:.0}%:\n{}", GATE_SLOWDOWN * 100.0, bad.join("\n")));
+            fail(format!(
+                "GATE regression over {:.0}%:\n{}",
+                GATE_SLOWDOWN * 100.0,
+                bad.join("\n")
+            ));
         }
         println!("gate ok against {}", path.display());
     }
@@ -406,7 +514,8 @@ fn bench(a: &Args) {
         if let Some(d) = path.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        std::fs::write(&path, out).unwrap_or_else(|e| fail(format!("{} E0404 {e}", path.display())));
+        std::fs::write(&path, out)
+            .unwrap_or_else(|e| fail(format!("{} E0404 {e}", path.display())));
         println!("recorded {}", path.display());
     }
 }

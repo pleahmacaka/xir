@@ -57,7 +57,12 @@ struct Graph {
 }
 
 /// Fill `ret_alias` in `sigs`, then compute placements and report escapes.
-pub fn infer(m: &Module, sigs: &mut Sigs, ifaces: &HashMap<String, Iface>, diags: &mut Diags) -> Regions {
+pub fn infer(
+    m: &Module,
+    sigs: &mut Sigs,
+    ifaces: &HashMap<String, Iface>,
+    diags: &mut Diags,
+) -> Regions {
     // summaries grow monotonically; iterate to a fixed point
     loop {
         let mut changed = false;
@@ -68,7 +73,9 @@ pub fn infer(m: &Module, sigs: &mut Sigs, ifaces: &HashMap<String, Iface>, diags
                 .params
                 .iter()
                 .enumerate()
-                .filter(|(_, p)| p.ty.carries_region() && reaches(&g, Node::Var(p.id)).contains(&Node::Ret))
+                .filter(|(_, p)| {
+                    p.ty.carries_region() && reaches(&g, Node::Var(p.id)).contains(&Node::Ret)
+                })
                 .map(|(i, _)| i)
                 .collect();
             alias.sort();
@@ -181,9 +188,14 @@ struct Builder<'a> {
 }
 
 fn build(f: &Func, body: &Block, sigs: &Sigs, ifaces: &HashMap<String, Iface>) -> Graph {
-    let mut b = Builder { g: Graph::default(), sigs, ifaces };
+    let mut b = Builder {
+        g: Graph::default(),
+        sigs,
+        ifaces,
+    };
     for p in &f.params {
-        b.g.homes.insert(p.id, (Home::Param, p.name.clone(), p.span));
+        b.g.homes
+            .insert(p.id, (Home::Param, p.name.clone(), p.span));
     }
     b.block(body);
     b.g
@@ -284,7 +296,9 @@ impl Builder<'_> {
             }
             ExprKind::Try(inner) => self.expr(inner),
             ExprKind::Spawn(call) => {
-                let ExprKind::Call(callee, args) = &call.kind else { unreachable!() };
+                let ExprKind::Call(callee, args) = &call.kind else {
+                    unreachable!()
+                };
                 // arguments and the result region must live until the scope joins the task
                 for a in args {
                     let src = self.expr(a);
@@ -307,7 +321,9 @@ impl Builder<'_> {
                         _ => vec![],
                     },
                     _ => {
-                        let Some(sig) = self.sig_of(callee) else { return vec![] };
+                        let Some(sig) = self.sig_of(callee) else {
+                            return vec![];
+                        };
                         let mut out = Vec::new();
                         if sig.ret.carries_region() {
                             out.push(self.alloc(e));
@@ -319,7 +335,9 @@ impl Builder<'_> {
                     }
                 }
             }
-            ExprKind::Int(..) | ExprKind::Float(..) | ExprKind::Bool(_) | ExprKind::Str(_) => vec![],
+            ExprKind::Int(..) | ExprKind::Float(..) | ExprKind::Bool(_) | ExprKind::Str(_) => {
+                vec![]
+            }
         }
     }
 

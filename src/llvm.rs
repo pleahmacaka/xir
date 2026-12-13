@@ -24,7 +24,11 @@ pub unsafe fn take_msg(p: *mut c_char) -> String {
 }
 
 pub unsafe fn borrowed(p: *const c_char) -> String {
-    if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() }
+    if p.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+    }
 }
 
 pub fn check_err(e: LLVMErrorRef) -> Result<(), String> {
@@ -54,7 +58,12 @@ pub fn init_targets() {
     });
 }
 
-pub fn target_machine(triple: &str, cpu: &str, features: &str, jit: bool) -> Result<LLVMTargetMachineRef, String> {
+pub fn target_machine(
+    triple: &str,
+    cpu: &str,
+    features: &str,
+    jit: bool,
+) -> Result<LLVMTargetMachineRef, String> {
     init_targets();
     let t = cstr(triple);
     unsafe {
@@ -70,7 +79,11 @@ pub fn target_machine(triple: &str, cpu: &str, features: &str, jit: bool) -> Res
             cstr(features).as_ptr(),
             LLVMCodeGenOptLevel::LLVMCodeGenLevelAggressive,
             LLVMRelocMode::LLVMRelocPIC,
-            if jit { LLVMCodeModel::LLVMCodeModelJITDefault } else { LLVMCodeModel::LLVMCodeModelDefault },
+            if jit {
+                LLVMCodeModel::LLVMCodeModelJITDefault
+            } else {
+                LLVMCodeModel::LLVMCodeModelDefault
+            },
         );
         if tm.is_null() {
             return Err(format!("cannot create target machine for {triple}"));

@@ -241,7 +241,10 @@ fn find_scalar(hay: &[u8], needle: &[u8]) -> i64 {
     let mut work = 0usize;
     let mut i = 0;
     // 8 candidate starts per step (SWAR): first and last byte must both match
-    let (fb, lb) = (u64::from_ne_bytes([first; 8]), u64::from_ne_bytes([last; 8]));
+    let (fb, lb) = (
+        u64::from_ne_bytes([first; 8]),
+        u64::from_ne_bytes([last; 8]),
+    );
     while i + m + 7 <= n {
         let a = u64::from_le_bytes(hay[i..i + 8].try_into().unwrap());
         let b = u64::from_le_bytes(hay[i + m - 1..i + m + 7].try_into().unwrap());
@@ -324,11 +327,19 @@ fn edit_distance_impl(a: &[u8], b: &[u8]) -> i64 {
 }
 
 unsafe fn sl<'a, T>(p: *const T, n: i64) -> &'a [T] {
-    if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(p, n as usize) } }
+    if n == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(p, n as usize) }
+    }
 }
 
 unsafe fn sl_mut<'a, T>(p: *mut T, n: i64) -> &'a mut [T] {
-    if n == 0 { &mut [] } else { unsafe { std::slice::from_raw_parts_mut(p, n as usize) } }
+    if n == 0 {
+        &mut []
+    } else {
+        unsafe { std::slice::from_raw_parts_mut(p, n as usize) }
+    }
 }
 
 fn sum_out(total: i128, ovf: *mut i32) -> i64 {
@@ -607,17 +618,32 @@ pub fn symbols() -> Vec<(String, usize)> {
         out.push((format!("xir_lib_sum_i64_{}", v.name), v.sum as usize));
         out.push((format!("xir_lib_count_u8_{}", v.name), v.count as usize));
         out.push((format!("xir_lib_find_{}", v.name), v.find as usize));
-        out.push((format!("xir_lib_edit_distance_{}", v.name), v.edit_distance as usize));
+        out.push((
+            format!("xir_lib_edit_distance_{}", v.name),
+            v.edit_distance as usize,
+        ));
     }
     out
 }
 
 pub const FUNCS: &[(&str, &str, &str)] = &[
     ("sort", "sort(b: buf[i64])", "insertion sort"),
-    ("sum", "sum(b: buf[i64]) -> i64  (exact; R0001 if the sum does not fit)", "i128 accumulation"),
+    (
+        "sum",
+        "sum(b: buf[i64]) -> i64  (exact; R0001 if the sum does not fit)",
+        "i128 accumulation",
+    ),
     ("count", "count(b: bytes, v: u8) -> i64", "byte loop"),
-    ("find", "find(hay: bytes, needle: bytes) -> i64  (-1 if absent)", "every window compared"),
-    ("edit_distance", "edit_distance(a: bytes, b: bytes) -> i64  (Levenshtein)", "Wagner-Fischer"),
+    (
+        "find",
+        "find(hay: bytes, needle: bytes) -> i64  (-1 if absent)",
+        "every window compared",
+    ),
+    (
+        "edit_distance",
+        "edit_distance(a: bytes, b: bytes) -> i64  (Levenshtein)",
+        "Wagner-Fischer",
+    ),
 ];
 
 // ---------- safe wrappers used by fuzzing and benchmarks ----------

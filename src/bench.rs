@@ -28,11 +28,17 @@ fn ms(ns: f64) -> String {
 pub fn program(a: &Args) -> ! {
     let f = a.file.clone().unwrap_or_else(|| fail(crate::USAGE));
     if !f.ends_with(".xr") {
-        fail(crate::diag::line(&f, "E0404", "bench takes a .xr source file"));
+        fail(crate::diag::line(
+            &f,
+            "E0404",
+            "bench takes a .xr source file",
+        ));
     }
     let runs = a.runs.unwrap_or(5).max(1);
-    let mut rows: Vec<(String, Vec<u64>)> =
-        ["front", "codegen", "opt", "jit", "run"].iter().map(|s| (s.to_string(), Vec::new())).collect();
+    let mut rows: Vec<(String, Vec<u64>)> = ["front", "codegen", "opt", "jit", "run"]
+        .iter()
+        .map(|s| (s.to_string(), Vec::new()))
+        .collect();
     let mut jit_modes = Vec::new();
     let mut code = 0;
     let mut target = String::new();
@@ -41,21 +47,31 @@ pub fn program(a: &Args) -> ! {
     for i in 0..runs {
         let mut t = driver::Timings::default();
         let art = compile(a, &f, &mut t, false);
-        target = format!("{} {} {}", art.target.triple, art.target.cpu, art.target.features);
+        target = format!(
+            "{} {} {}",
+            art.target.triple, art.target.cpu, art.target.features
+        );
         driver::verify_artifact(&art, &Target::host(), &f).unwrap_or_else(|l| fail_lines(l));
         let tmp = std::env::temp_dir().join(format!("xir-bench-{}-{i}.exb", std::process::id()));
         std::fs::write(&tmp, art.encode()).unwrap_or_else(|e| fail(e.to_string()));
         let out = std::process::Command::new(&exe)
             .arg("__bench-run")
             .arg(&tmp)
-            .args(a.seed.map(|s| vec!["--test-seed".to_string(), s.to_string()]).unwrap_or_default())
+            .args(
+                a.seed
+                    .map(|s| vec!["--test-seed".to_string(), s.to_string()])
+                    .unwrap_or_default(),
+            )
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::piped())
             .output()
             .unwrap_or_else(|e| fail(e.to_string()));
         let _ = std::fs::remove_file(&tmp);
         let err = String::from_utf8_lossy(&out.stderr);
-        let line = err.lines().find(|l| l.starts_with("bench ")).unwrap_or_else(|| fail(&err));
+        let line = err
+            .lines()
+            .find(|l| l.starts_with("bench "))
+            .unwrap_or_else(|| fail(&err));
         let mut kv = std::collections::HashMap::new();
         for p in line.split_whitespace().skip(1) {
             if let Some((k, v)) = p.split_once('=') {
@@ -84,7 +100,10 @@ pub fn program(a: &Args) -> ! {
     println!("jit_mode\t{}", jit_modes.join(","));
     println!("exit_code\t{code}");
     if !noisy.is_empty() {
-        eprintln!("warning: noisy measurement (cv > {NOISY_CV}) for {}; close other load or raise --runs", noisy.join(", "));
+        eprintln!(
+            "warning: noisy measurement (cv > {NOISY_CV}) for {}; close other load or raise --runs",
+            noisy.join(", ")
+        );
     }
     std::process::exit(0)
 }
@@ -92,8 +111,16 @@ pub fn program(a: &Args) -> ! {
 /// Child side of `xir bench`: run an artifact and report JIT and run time on stderr.
 pub fn child(path: &str, seed: Option<u64>) -> ! {
     let art = driver::read_artifact(path).unwrap_or_else(|l| fail_lines(l));
-    let opts = jit::RunOpts { seed, prof: false, trace: None, cache: true };
+    let opts = jit::RunOpts {
+        seed,
+        prof: false,
+        trace: None,
+        cache: true,
+    };
     let (code, st) = jit::run(&art, path, opts).unwrap_or_else(|l| fail_lines(l));
-    eprintln!("bench code={code} jit={} jit_ns={} run_ns={}", st.jit, st.jit_ns, st.run_ns);
+    eprintln!(
+        "bench code={code} jit={} jit_ns={} run_ns={}",
+        st.jit, st.jit_ns, st.run_ns
+    );
     std::process::exit(0)
 }

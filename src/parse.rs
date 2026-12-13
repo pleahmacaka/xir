@@ -15,7 +15,13 @@ struct Bail;
 type PResult<T> = Result<T, Bail>;
 
 pub fn parse(toks: Vec<(Tok, Span)>, diags: &mut Diags) -> Module {
-    let mut p = Parser { toks, pos: 0, diags, next_site: 0, next_loop: 0 };
+    let mut p = Parser {
+        toks,
+        pos: 0,
+        diags,
+        next_site: 0,
+        next_loop: 0,
+    };
     let mut m = Module::default();
     loop {
         while p.eat(&Tok::Semi) {}
@@ -33,7 +39,10 @@ pub fn parse(toks: Vec<(Tok, Span)>, diags: &mut Diags) -> Module {
                 Err(Bail) => p.resync(),
             },
             t => {
-                let msg = format!("expected `fn`, `sync fn`, `ext fn` or `use`, found {}", t.describe());
+                let msg = format!(
+                    "expected `fn`, `sync fn`, `ext fn` or `use`, found {}",
+                    t.describe()
+                );
                 p.diags.err(p.span(), "E0105", msg);
                 p.resync();
             }
@@ -68,14 +77,21 @@ impl Parser<'_> {
         if self.peek() == &t {
             Ok(self.bump().1)
         } else {
-            let msg = format!("expected {}, found {}", t.describe(), self.peek().describe());
+            let msg = format!(
+                "expected {}, found {}",
+                t.describe(),
+                self.peek().describe()
+            );
             self.diags.err(self.span(), "E0101", msg);
             Err(Bail)
         }
     }
     fn resync(&mut self) {
         self.bump();
-        while !matches!(self.peek(), Tok::Fn | Tok::Ext | Tok::Sync | Tok::Use | Tok::Eof) {
+        while !matches!(
+            self.peek(),
+            Tok::Fn | Tok::Ext | Tok::Sync | Tok::Use | Tok::Eof
+        ) {
             self.bump();
         }
     }
@@ -91,7 +107,12 @@ impl Parser<'_> {
     }
     fn mk(&mut self, kind: ExprKind, span: Span) -> Expr {
         self.next_site += 1;
-        Expr { kind, span, site: self.next_site, ty: Ty::Err }
+        Expr {
+            kind,
+            span,
+            site: self.next_site,
+            ty: Ty::Err,
+        }
     }
 
     fn item(&mut self) -> PResult<Func> {
@@ -106,15 +127,31 @@ impl Parser<'_> {
             let (pname, pspan) = self.ident()?;
             self.expect(Tok::Colon)?;
             let ty = self.ty()?;
-            params.push(Param { name: pname, id: 0, ty, span: pspan });
+            params.push(Param {
+                name: pname,
+                id: 0,
+                ty,
+                span: pspan,
+            });
             if !self.eat(&Tok::Comma) {
                 break;
             }
         }
         self.expect(Tok::RParen)?;
-        let ret = if self.eat(&Tok::Arrow) { self.ty()? } else { Ty::Unit };
+        let ret = if self.eat(&Tok::Arrow) {
+            self.ty()?
+        } else {
+            Ty::Unit
+        };
         let body = if is_ext { None } else { Some(self.block()?) };
-        Ok(Func { name, params, ret, body, sync_decl, span })
+        Ok(Func {
+            name,
+            params,
+            ret,
+            body,
+            sync_decl,
+            span,
+        })
     }
 
     fn ty(&mut self) -> PResult<Ty> {
@@ -136,7 +173,8 @@ impl Parser<'_> {
                     Ok(t)
                 }
                 None => {
-                    self.diags.err(self.span(), "E0103", format!("unknown type `{s}`"));
+                    self.diags
+                        .err(self.span(), "E0103", format!("unknown type `{s}`"));
                     Err(Bail)
                 }
             },
@@ -163,7 +201,10 @@ impl Parser<'_> {
                 Ok(v as u64)
             }
             t => {
-                let msg = format!("expected array length (1..=4294967295, no suffix), found {}", t.describe());
+                let msg = format!(
+                    "expected array length (1..=4294967295, no suffix), found {}",
+                    t.describe()
+                );
                 self.diags.err(self.span(), "E0101", msg);
                 Err(Bail)
             }
@@ -183,7 +224,10 @@ impl Parser<'_> {
             }
             stmts.push(self.stmt()?);
             if !matches!(self.peek(), Tok::Semi | Tok::RBrace) {
-                let msg = format!("expected end of statement, found {}", self.peek().describe());
+                let msg = format!(
+                    "expected end of statement, found {}",
+                    self.peek().describe()
+                );
                 self.diags.err(self.span(), "E0101", msg);
                 return Err(Bail);
             }
@@ -198,10 +242,20 @@ impl Parser<'_> {
                 self.bump();
                 let mutable = self.eat(&Tok::Mut);
                 let (name, _) = self.ident()?;
-                let ty = if self.eat(&Tok::Colon) { Some(self.ty()?) } else { None };
+                let ty = if self.eat(&Tok::Colon) {
+                    Some(self.ty()?)
+                } else {
+                    None
+                };
                 self.expect(Tok::Assign)?;
                 let init = self.expr()?;
-                StmtKind::Let { name, id: 0, mutable, ty, init }
+                StmtKind::Let {
+                    name,
+                    id: 0,
+                    mutable,
+                    ty,
+                    init,
+                }
             }
             Tok::Ret => {
                 self.bump();
@@ -238,7 +292,12 @@ impl Parser<'_> {
                     Tok::StarEq => Some(BinOp::Mul),
                     Tok::SlashEq => Some(BinOp::Div),
                     Tok::PercentEq => Some(BinOp::Rem),
-                    _ => return Ok(Stmt { kind: StmtKind::Expr(e), span }),
+                    _ => {
+                        return Ok(Stmt {
+                            kind: StmtKind::Expr(e),
+                            span,
+                        });
+                    }
                 };
                 let op_span = self.bump().1;
                 if !matches!(e.kind, ExprKind::Var(..) | ExprKind::Index(..)) {
@@ -265,14 +324,19 @@ impl Parser<'_> {
         let then = self.block()?;
         let els = if self.eat(&Tok::Else) {
             if self.peek() == &Tok::If {
-                Some(Block { stmts: vec![self.if_stmt()?] })
+                Some(Block {
+                    stmts: vec![self.if_stmt()?],
+                })
             } else {
                 Some(self.block()?)
             }
         } else {
             None
         };
-        Ok(Stmt { kind: StmtKind::If { cond, then, els }, span })
+        Ok(Stmt {
+            kind: StmtKind::If { cond, then, els },
+            span,
+        })
     }
 
     fn expr(&mut self) -> PResult<Expr> {
@@ -284,14 +348,22 @@ impl Parser<'_> {
         Some(match t {
             Tok::OrOr => (LOr, 1),
             Tok::AndAnd => (LAnd, 2),
-            Tok::EqEq => (Eq, 3), Tok::Ne => (Ne, 3), Tok::Lt => (Lt, 3),
-            Tok::Le => (Le, 3), Tok::Gt => (Gt, 3), Tok::Ge => (Ge, 3),
+            Tok::EqEq => (Eq, 3),
+            Tok::Ne => (Ne, 3),
+            Tok::Lt => (Lt, 3),
+            Tok::Le => (Le, 3),
+            Tok::Gt => (Gt, 3),
+            Tok::Ge => (Ge, 3),
             Tok::Pipe => (Or, 4),
             Tok::Caret => (Xor, 5),
             Tok::Amp => (And, 6),
-            Tok::Shl => (Shl, 7), Tok::Shr => (Shr, 7),
-            Tok::Plus => (Add, 8), Tok::Minus => (Sub, 8),
-            Tok::Star => (Mul, 9), Tok::Slash => (Div, 9), Tok::Percent => (Rem, 9),
+            Tok::Shl => (Shl, 7),
+            Tok::Shr => (Shr, 7),
+            Tok::Plus => (Add, 8),
+            Tok::Minus => (Sub, 8),
+            Tok::Star => (Mul, 9),
+            Tok::Slash => (Div, 9),
+            Tok::Percent => (Rem, 9),
             _ => return None,
         })
     }
@@ -335,7 +407,8 @@ impl Parser<'_> {
                 self.bump();
                 let call = self.postfix()?;
                 if !matches!(call.kind, ExprKind::Call(..)) {
-                    self.diags.err(call.span, "E0102", "`spawn` needs a function call");
+                    self.diags
+                        .err(call.span, "E0102", "`spawn` needs a function call");
                     return Err(Bail);
                 }
                 return Ok(self.mk(ExprKind::Spawn(Box::new(call)), span));

@@ -32,7 +32,13 @@ fn normalize(p: &Path) -> PathBuf {
 
 fn absolute(p: &str) -> PathBuf {
     let p = Path::new(p);
-    if p.is_absolute() { p.to_path_buf() } else { std::env::current_dir().unwrap_or_else(|_| "/".into()).join(p) }
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .unwrap_or_else(|_| "/".into())
+            .join(p)
+    }
 }
 
 /// Resolve symlinks as far as the path exists, then append the rest.
@@ -49,7 +55,9 @@ fn resolve(p: &Path) -> PathBuf {
 
 impl Allow {
     pub fn new(entries: &[String]) -> Allow {
-        Allow { roots: entries.iter().map(|e| resolve(Path::new(e))).collect() }
+        Allow {
+            roots: entries.iter().map(|e| resolve(Path::new(e))).collect(),
+        }
     }
 
     pub fn allows(&self, p: &Path) -> bool {
@@ -59,13 +67,19 @@ impl Allow {
     /// The resolved path if it is inside the allow-list, else EACCES.
     pub fn check(&self, path: &str, _write: bool) -> Result<PathBuf, i32> {
         let p = resolve(&absolute(path));
-        if self.allows(&p) { Ok(p) } else { Err(libc::EACCES) }
+        if self.allows(&p) {
+            Ok(p)
+        } else {
+            Err(libc::EACCES)
+        }
     }
 
     /// Compile-time form: lexical only (the build machine is not the destination).
     pub fn allows_literal(entries: &[String], path: &str) -> bool {
         let p = normalize(Path::new(path));
-        entries.iter().any(|e| p.starts_with(normalize(Path::new(e))))
+        entries
+            .iter()
+            .any(|e| p.starts_with(normalize(Path::new(e))))
     }
 }
 
@@ -107,17 +121,29 @@ fn landlock_restrict(allow: &Allow) -> bool {
             return false;
         }
         for root in &allow.roots {
-            let Ok(c) = std::ffi::CString::new(root.as_os_str().as_encoded_bytes()) else { continue };
+            let Ok(c) = std::ffi::CString::new(root.as_os_str().as_encoded_bytes()) else {
+                continue;
+            };
             let pfd = libc::open(c.as_ptr(), libc::O_PATH | libc::O_CLOEXEC);
             if pfd < 0 {
                 continue;
             }
             let is_dir = std::fs::metadata(root).map(|m| m.is_dir()).unwrap_or(false);
-            let rule = PathBeneath { allowed: if is_dir { handled } else { file_rights }, parent_fd: pfd };
-            libc::syscall(SYS_ADD_RULE, fd as libc::c_long, RULE_PATH_BENEATH, &rule as *const PathBeneath, 0);
+            let rule = PathBeneath {
+                allowed: if is_dir { handled } else { file_rights },
+                parent_fd: pfd,
+            };
+            libc::syscall(
+                SYS_ADD_RULE,
+                fd as libc::c_long,
+                RULE_PATH_BENEATH,
+                &rule as *const PathBeneath,
+                0,
+            );
             libc::close(pfd);
         }
-        let ok = libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0 && libc::syscall(SYS_RESTRICT, fd as libc::c_long, 0) == 0;
+        let ok = libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0
+            && libc::syscall(SYS_RESTRICT, fd as libc::c_long, 0) == 0;
         libc::close(fd);
         ok
     }
@@ -135,7 +161,8 @@ pub fn spawn_pool<J: Send + 'static, D: Send + 'static>(
     let jobs = Arc::new(Mutex::new(jobs));
     let (mode_tx, mode_rx) = std::sync::mpsc::channel();
     for _ in 0..n {
-        let (jobs, done, allow, mode_tx) = (jobs.clone(), done.clone(), allow.clone(), mode_tx.clone());
+        let (jobs, done, allow, mode_tx) =
+            (jobs.clone(), done.clone(), allow.clone(), mode_tx.clone());
         std::thread::Builder::new()
             .name("xir-io".into())
             .spawn(move || {

@@ -53,7 +53,13 @@ impl Artifact {
             h.push_str(&format!("slot={m}.{f}\n"));
         }
         for m in &self.mods {
-            h.push_str(&format!("module={}\t{}\t{}\t{}\n", m.name, m.path, m.bitcode.len(), m.iface));
+            h.push_str(&format!(
+                "module={}\t{}\t{}\t{}\n",
+                m.name,
+                m.path,
+                m.bitcode.len(),
+                m.iface
+            ));
         }
         h.push_str(&format!("bitcode={}\n\n", self.bitcode.len()));
         let mut out = h.into_bytes();
@@ -65,19 +71,25 @@ impl Artifact {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Artifact, String> {
-        let sep = bytes.windows(2).position(|w| w == b"\n\n").ok_or("missing header terminator")?;
+        let sep = bytes
+            .windows(2)
+            .position(|w| w == b"\n\n")
+            .ok_or("missing header terminator")?;
         let header = std::str::from_utf8(&bytes[..sep]).map_err(|_| "header is not UTF-8")?;
         let mut body = &bytes[sep + 2..];
         let mut lines = header.lines();
         if lines.next() != Some(MAGIC) {
             return Err(format!("not an exb artifact (expected `{MAGIC}`)"));
         }
-        let (mut triple, mut cpu, mut features, mut source, mut len) = (None, None, None, None, None);
+        let (mut triple, mut cpu, mut features, mut source, mut len) =
+            (None, None, None, None, None);
         let mut fs_allow = Vec::new();
         let mut slots = Vec::new();
         let mut mods = Vec::new();
         for l in lines {
-            let (k, v) = l.split_once('=').ok_or_else(|| format!("bad header line `{l}`"))?;
+            let (k, v) = l
+                .split_once('=')
+                .ok_or_else(|| format!("bad header line `{l}`"))?;
             match k {
                 "triple" => triple = Some(v.to_string()),
                 "cpu" => cpu = Some(v.to_string()),
@@ -93,7 +105,9 @@ impl Artifact {
                     if p.len() != 4 {
                         return Err(format!("bad module line `{v}`"));
                     }
-                    let n = p[2].parse::<usize>().map_err(|_| "bad module bitcode length")?;
+                    let n = p[2]
+                        .parse::<usize>()
+                        .map_err(|_| "bad module bitcode length")?;
                     mods.push((p[0].to_string(), p[1].to_string(), n, p[3].to_string()));
                 }
                 "bitcode" => len = Some(v.parse::<usize>().map_err(|_| "bad bitcode length")?),
@@ -103,13 +117,21 @@ impl Artifact {
         let len = len.ok_or("missing bitcode length")?;
         let total = len + mods.iter().map(|m| m.2).sum::<usize>();
         if total != body.len() {
-            return Err(format!("bitcode length {} does not match header {total}", body.len()));
+            return Err(format!(
+                "bitcode length {} does not match header {total}",
+                body.len()
+            ));
         }
         let main = body[..len].to_vec();
         body = &body[len..];
         let mut blobs = Vec::new();
         for (name, path, n, iface) in mods {
-            blobs.push(ModBlob { name, path, iface, bitcode: body[..n].to_vec() });
+            blobs.push(ModBlob {
+                name,
+                path,
+                iface,
+                bitcode: body[..n].to_vec(),
+            });
             body = &body[n..];
         }
         for (m, _) in &slots {

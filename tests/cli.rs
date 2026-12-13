@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn xir(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_xir")).args(args).output().expect("spawn xir")
+    Command::new(env!("CARGO_BIN_EXE_xir"))
+        .args(args)
+        .output()
+        .expect("spawn xir")
 }
 
 fn text(o: &[u8]) -> String {
@@ -44,12 +47,22 @@ fn flags(path: &Path) -> Vec<String> {
 fn run_programs_match_expected_stdout() {
     for e in std::fs::read_dir("tests/run").unwrap() {
         let p = e.unwrap().path();
-        let mut args = vec!["run".to_string(), p.to_str().unwrap().to_string(), "--target".into(), "host".into()];
+        let mut args = vec![
+            "run".to_string(),
+            p.to_str().unwrap().to_string(),
+            "--target".into(),
+            "host".into(),
+        ];
         args.extend(flags(&p));
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let o = xir(&args);
         assert!(o.status.success(), "{}: {}", p.display(), text(&o.stderr));
-        assert_eq!(text(&o.stdout).trim_end_matches('\n'), expectations(&p).join("\n"), "{}", p.display());
+        assert_eq!(
+            text(&o.stdout).trim_end_matches('\n'),
+            expectations(&p).join("\n"),
+            "{}",
+            p.display()
+        );
     }
 }
 
@@ -69,11 +82,23 @@ fn fail_programs_report_expected_diagnostics() {
 
 #[test]
 fn hello_builds_and_verifies_for_x86_64_and_aarch64() {
-    let targets = [("x86_64-unknown-linux-gnu", "x86-64-v3"), ("aarch64-unknown-linux-gnu", "neoverse-n1")];
+    let targets = [
+        ("x86_64-unknown-linux-gnu", "x86-64-v3"),
+        ("aarch64-unknown-linux-gnu", "neoverse-n1"),
+    ];
     for (triple, cpu) in targets {
         let out = scratch(&format!("hello-{cpu}.exb"));
         let out = out.to_str().unwrap();
-        let b = xir(&["build", "examples/hello.xr", "--target", triple, "--cpu", cpu, "-o", out]);
+        let b = xir(&[
+            "build",
+            "examples/hello.xr",
+            "--target",
+            triple,
+            "--cpu",
+            cpu,
+            "-o",
+            out,
+        ]);
         assert!(b.status.success(), "{}", text(&b.stderr));
         let v = xir(&["verify", out, "--target", triple, "--cpu", cpu]);
         assert!(v.status.success(), "{}", text(&v.stderr));
@@ -96,7 +121,16 @@ fn hello_runs_through_jit() {
 fn foreign_artifact_is_rejected_on_host() {
     let out = scratch("foreign.exb");
     let out = out.to_str().unwrap();
-    let b = xir(&["build", "examples/hello.xr", "--target", "aarch64-unknown-linux-gnu", "--cpu", "generic", "-o", out]);
+    let b = xir(&[
+        "build",
+        "examples/hello.xr",
+        "--target",
+        "aarch64-unknown-linux-gnu",
+        "--cpu",
+        "generic",
+        "-o",
+        out,
+    ]);
     assert!(b.status.success());
     for cmd in ["verify", "run"] {
         let o = xir(&[cmd, out]);
@@ -110,17 +144,26 @@ fn runtime_traps_report_location_and_code() {
     let cases = [
         ("let x: i32 = 2147483647\n  let y = x + 1", "3:13 R0001"),
         ("let d = 0\n  let y = 10 / d", "3:14 R0002"),
-        ("let mut a = [1, 2]\n  let mut i = 0\n  while true {\n    a[i] = 0\n    i += 1\n  }", "5:6 R0003"),
+        (
+            "let mut a = [1, 2]\n  let mut i = 0\n  while true {\n    a[i] = 0\n    i += 1\n  }",
+            "5:6 R0003",
+        ),
         ("let s = 64\n  let y = 1 << s", "3:13 R0004"),
         ("let v = -1\n  let u = v as u32", "3:13 R0005"),
         ("let f = 1e20\n  let i = f as i64", "3:13 R0005"),
-        ("let m = -9223372036854775808\n  let q = m / -1", "3:13 R0001"),
+        (
+            "let m = -9223372036854775808\n  let q = m / -1",
+            "3:13 R0001",
+        ),
         ("let x: u8 = 0\n  let y = x - 1", "3:13 R0001"),
         ("let x: i64 = 300\n  let y = x as u8", "3:13 R0005"),
         ("let n = 0.0 / 0.0\n  let y = n as i32", "3:13 R0005"),
     ];
     for (i, (body, want)) in cases.iter().enumerate() {
-        let f = write(&format!("trap{i}.xr"), &format!("fn main() {{\n  {body}\n}}\n"));
+        let f = write(
+            &format!("trap{i}.xr"),
+            &format!("fn main() {{\n  {body}\n}}\n"),
+        );
         let o = xir(&["run", &f, "--target", "host"]);
         assert_eq!(o.status.code(), Some(101), "{body}");
         let err = text(&o.stderr);
@@ -140,16 +183,36 @@ fn every_build_names_its_target() {
     let cases: [(&[&str], &str); 5] = [
         (&[], "E0304"),
         (&["--target", "x86_64-linux-gnu"], "E0304"),
-        (&["--target", "x86_64-linux-gnu", "--cpu", "potato"], "E0302"),
-        (&["--target", "riscv64-linux-gnu", "--cpu", "generic"], "E0301"),
-        (&["--target", "x86_64-linux-gnu", "--cpu", "znver4", "--features", "+avx9"], "E0305"),
+        (
+            &["--target", "x86_64-linux-gnu", "--cpu", "potato"],
+            "E0302",
+        ),
+        (
+            &["--target", "riscv64-linux-gnu", "--cpu", "generic"],
+            "E0301",
+        ),
+        (
+            &[
+                "--target",
+                "x86_64-linux-gnu",
+                "--cpu",
+                "znver4",
+                "--features",
+                "+avx9",
+            ],
+            "E0305",
+        ),
     ];
     for (args, code) in cases {
         let mut a = vec!["build", f.as_str()];
         a.extend_from_slice(args);
         let o = xir(&a);
         assert_eq!(o.status.code(), Some(1));
-        assert!(text(&o.stderr).contains(code), "{args:?}: {}", text(&o.stderr));
+        assert!(
+            text(&o.stderr).contains(code),
+            "{args:?}: {}",
+            text(&o.stderr)
+        );
     }
 }
 
@@ -157,16 +220,31 @@ fn every_build_names_its_target() {
 fn damaged_artifacts_are_rejected() {
     let out = scratch("damaged.exb");
     let out = out.to_str().unwrap();
-    assert!(xir(&["build", "examples/hello.xr", "--target", "host", "-o", out]).status.success());
+    assert!(
+        xir(&["build", "examples/hello.xr", "--target", "host", "-o", out])
+            .status
+            .success()
+    );
     let bytes = std::fs::read(out).unwrap();
 
     // header cpu edited: IR target-cpu disagrees
     let s = String::from_utf8_lossy(&bytes);
-    let cpu_line = s.lines().find(|l| l.starts_with("cpu=")).unwrap().to_string();
+    let cpu_line = s
+        .lines()
+        .find(|l| l.starts_with("cpu="))
+        .unwrap()
+        .to_string();
     let host_cpu = cpu_line.trim_start_matches("cpu=");
-    let other = if host_cpu == "x86-64" { "x86-64-v2" } else { "x86-64" };
+    let other = if host_cpu == "x86-64" {
+        "x86-64-v2"
+    } else {
+        "x86-64"
+    };
     let mut edited = Vec::new();
-    let pos = bytes.windows(cpu_line.len()).position(|w| w == cpu_line.as_bytes()).unwrap();
+    let pos = bytes
+        .windows(cpu_line.len())
+        .position(|w| w == cpu_line.as_bytes())
+        .unwrap();
     edited.extend_from_slice(&bytes[..pos]);
     edited.extend_from_slice(format!("cpu={other}").as_bytes());
     edited.extend_from_slice(&bytes[pos + cpu_line.len()..]);
@@ -244,10 +322,17 @@ fn io_is_sandboxed_to_the_allow_list() {
         "fn lines(p: str) -> res[i64] {{\n  let data = read_file(p)?\n  ret ok(count(data, 10u8))\n}}\nfn main() {{\n  println(val(lines(\"{d}/in.txt\")))\n  println(err(lines(\"{d}/none.txt\")))\n  println(val(write_file(\"{d}/out.txt\", \"xyz\")))\n  println(err(lines(\"/etc/hostname\")))\n}}\n"
     );
     // a literal path outside the list is rejected at build time
-    let f = write("io0.xr", "fn main() {\n  let r = read_file(\"/etc/hostname\")\n}\n");
+    let f = write(
+        "io0.xr",
+        "fn main() {\n  let r = read_file(\"/etc/hostname\")\n}\n",
+    );
     let o = xir(&["run", &f, "--target", "host", "--fs-allow", d]);
     assert_eq!(o.status.code(), Some(1));
-    assert!(text(&o.stderr).contains("io0.xr:2:21 E0801 `/etc/hostname` is outside the fs allow-list"), "{}", text(&o.stderr));
+    assert!(
+        text(&o.stderr).contains("io0.xr:2:21 E0801 `/etc/hostname` is outside the fs allow-list"),
+        "{}",
+        text(&o.stderr)
+    );
     // through a variable the build cannot see it: the runtime denies it with EACCES (13)
     let f = write("io.xr", &src);
     let o = xir(&["run", &f, "--target", "host", "--fs-allow", d]);
@@ -265,7 +350,10 @@ fn async_traps_carry_the_task_stack() {
     let o = xir(&["run", &f, "--target", "host"]);
     assert_eq!(o.status.code(), Some(101));
     let e = text(&o.stderr);
-    assert!(e.contains("atrap.xr:3:10 R0002 division by zero in inner | async: outer@"), "{e}");
+    assert!(
+        e.contains("atrap.xr:3:10 R0002 division by zero in inner | async: outer@"),
+        "{e}"
+    );
     assert!(e.contains("atrap.xr:6:7 <- outer spawned at main@"), "{e}");
 }
 
@@ -273,7 +361,11 @@ fn async_traps_carry_the_task_stack() {
 fn module_is_replaced_at_a_spawn_boundary() {
     let dir = scratch("hot");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("worker.xr"), "fn step(i: i64) -> i64 {\n  ret i\n}\n").unwrap();
+    std::fs::write(
+        dir.join("worker.xr"),
+        "fn step(i: i64) -> i64 {\n  ret i\n}\n",
+    )
+    .unwrap();
     let app = dir.join("app.xr");
     std::fs::write(
         &app,
@@ -281,16 +373,30 @@ fn module_is_replaced_at_a_spawn_boundary() {
     )
     .unwrap();
     let child = Command::new(env!("CARGO_BIN_EXE_xir"))
-        .args(["run", app.to_str().unwrap(), "--target", "host", "--no-cache"])
+        .args([
+            "run",
+            app.to_str().unwrap(),
+            "--target",
+            "host",
+            "--no-cache",
+        ])
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
     std::thread::sleep(std::time::Duration::from_millis(300));
-    std::fs::write(dir.join("worker.xr"), "fn step(i: i64) -> i64 {\n  ret i * 100\n}\n").unwrap();
+    std::fs::write(
+        dir.join("worker.xr"),
+        "fn step(i: i64) -> i64 {\n  ret i * 100\n}\n",
+    )
+    .unwrap();
     std::thread::sleep(std::time::Duration::from_millis(300));
     // an interface change is refused; the running generation stays
-    std::fs::write(dir.join("worker.xr"), "fn step(i: i64, j: i64) -> i64 {\n  ret 0\n}\n").unwrap();
+    std::fs::write(
+        dir.join("worker.xr"),
+        "fn step(i: i64, j: i64) -> i64 {\n  ret 0\n}\n",
+    )
+    .unwrap();
     let o = child.wait_with_output().unwrap();
     assert!(o.status.success(), "{}", text(&o.stderr));
     let out = text(&o.stdout);
@@ -305,10 +411,20 @@ fn module_is_replaced_at_a_spawn_boundary() {
 fn profiler_reports_waits_and_exports_a_trace() {
     let f = write("prof.xr", CONCURRENT);
     let trace = scratch("prof.json");
-    let o = xir(&["prof", &f, "--target", "host", "--trace", trace.to_str().unwrap()]);
+    let o = xir(&[
+        "prof",
+        &f,
+        "--target",
+        "host",
+        "--trace",
+        trace.to_str().unwrap(),
+    ]);
     assert!(o.status.success(), "{}", text(&o.stderr));
     let e = text(&o.stderr);
-    assert!(e.contains("task\tparent\tlabel\tcpu_ms\tio_ms\tsleep_ms\tsched_ms\tjoin_ms"), "{e}");
+    assert!(
+        e.contains("task\tparent\tlabel\tcpu_ms\tio_ms\tsleep_ms\tsched_ms\tjoin_ms"),
+        "{e}"
+    );
     assert!(e.contains("work spawned at main@"), "{e}");
     assert!(e.contains("critical_path\tmain"), "{e}");
     assert!(e.contains("region\tpeak_bytes\tallocs"), "{e}");
@@ -335,7 +451,10 @@ fn cached_objects_skip_codegen_on_the_second_run() {
     assert!(out.contains("jit_mode\tcold,cached,cached"), "{out}");
     assert!(out.contains("exit_code\t7"), "{out}");
     for stage in ["front", "codegen", "opt", "jit", "run"] {
-        assert!(out.lines().any(|l| l.starts_with(&format!("{stage}\t"))), "{out}");
+        assert!(
+            out.lines().any(|l| l.starts_with(&format!("{stage}\t"))),
+            "{out}"
+        );
     }
 }
 
@@ -353,22 +472,44 @@ fn library_matches_its_oracles() {
 
 #[test]
 fn sum_traps_instead_of_wrapping() {
-    let f = write("sum.xr", "fn main() {\n  let mut b = buf(3, 9223372036854775807)\n  println(sum(b))\n}\n");
+    let f = write(
+        "sum.xr",
+        "fn main() {\n  let mut b = buf(3, 9223372036854775807)\n  println(sum(b))\n}\n",
+    );
     let o = xir(&["run", &f, "--target", "host"]);
     assert_eq!(o.status.code(), Some(101));
-    assert!(text(&o.stderr).contains("sum.xr:3:11 R0001 integer overflow"), "{}", text(&o.stderr));
+    assert!(
+        text(&o.stderr).contains("sum.xr:3:11 R0001 integer overflow"),
+        "{}",
+        text(&o.stderr)
+    );
 }
 
 #[test]
 fn perf_gate_compares_against_the_record() {
     let dir = scratch("perf");
     let _ = std::fs::remove_dir_all(&dir);
-    let lib = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_xir")).arg("lib").args(args).env("XIR_PERF_DIR", &dir).output().unwrap();
+    let lib = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_xir"))
+            .arg("lib")
+            .args(args)
+            .env("XIR_PERF_DIR", &dir)
+            .output()
+            .unwrap()
+    };
     let o = lib(&["bench", "--quick", "--record"]);
     assert!(o.status.success(), "{}", text(&o.stderr));
-    let rec = std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+    let rec = std::fs::read_dir(&dir)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
     let body = std::fs::read_to_string(&rec).unwrap();
-    assert!(body.starts_with("function\tvariant\tsize\tmin_ns\tmedian_ns\tbaseline_ns\n"), "{body}");
+    assert!(
+        body.starts_with("function\tvariant\tsize\tmin_ns\tmedian_ns\tbaseline_ns\n"),
+        "{body}"
+    );
     // a record the current code cannot match: the gate must fail
     let fast: Vec<String> = body
         .lines()
@@ -384,5 +525,9 @@ fn perf_gate_compares_against_the_record() {
     std::fs::write(&rec, fast.join("\n")).unwrap();
     let o = lib(&["bench", "--quick", "--gate"]);
     assert_eq!(o.status.code(), Some(1));
-    assert!(text(&o.stderr).contains("GATE regression"), "{}", text(&o.stderr));
+    assert!(
+        text(&o.stderr).contains("GATE regression"),
+        "{}",
+        text(&o.stderr)
+    );
 }

@@ -8,10 +8,18 @@ pub struct IntTy {
 
 impl IntTy {
     pub fn min(self) -> i128 {
-        if self.signed { -(1i128 << (self.bits - 1)) } else { 0 }
+        if self.signed {
+            -(1i128 << (self.bits - 1))
+        } else {
+            0
+        }
     }
     pub fn max(self) -> i128 {
-        if self.signed { (1i128 << (self.bits - 1)) - 1 } else { (1i128 << self.bits) - 1 }
+        if self.signed {
+            (1i128 << (self.bits - 1)) - 1
+        } else {
+            (1i128 << self.bits) - 1
+        }
     }
 }
 
@@ -35,9 +43,18 @@ pub enum Ty {
     Err,
 }
 
-pub const I64: Ty = Ty::Int(IntTy { signed: true, bits: 64 });
-pub const I32: Ty = Ty::Int(IntTy { signed: true, bits: 32 });
-pub const U8: Ty = Ty::Int(IntTy { signed: false, bits: 8 });
+pub const I64: Ty = Ty::Int(IntTy {
+    signed: true,
+    bits: 64,
+});
+pub const I32: Ty = Ty::Int(IntTy {
+    signed: true,
+    bits: 32,
+});
+pub const U8: Ty = Ty::Int(IntTy {
+    signed: false,
+    bits: 8,
+});
 
 impl Ty {
     pub fn from_name(s: &str) -> Option<Ty> {
@@ -115,23 +132,54 @@ impl std::fmt::Display for Ty {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinOp {
-    Add, Sub, Mul, Div, Rem,
-    And, Or, Xor, Shl, Shr,
-    Eq, Ne, Lt, Le, Gt, Ge,
-    LAnd, LOr,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    And,
+    Or,
+    Xor,
+    Shl,
+    Shr,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    LAnd,
+    LOr,
 }
 
 impl BinOp {
     pub fn is_cmp(self) -> bool {
-        matches!(self, BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
+        matches!(
+            self,
+            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
+        )
     }
     pub fn sym(self) -> &'static str {
         use BinOp::*;
         match self {
-            Add => "+", Sub => "-", Mul => "*", Div => "/", Rem => "%",
-            And => "&", Or => "|", Xor => "^", Shl => "<<", Shr => ">>",
-            Eq => "==", Ne => "!=", Lt => "<", Le => "<=", Gt => ">", Ge => ">=",
-            LAnd => "&&", LOr => "||",
+            Add => "+",
+            Sub => "-",
+            Mul => "*",
+            Div => "/",
+            Rem => "%",
+            And => "&",
+            Or => "|",
+            Xor => "^",
+            Shl => "<<",
+            Shr => ">>",
+            Eq => "==",
+            Ne => "!=",
+            Lt => "<",
+            Le => "<=",
+            Gt => ">",
+            Ge => ">=",
+            LAnd => "&&",
+            LOr => "||",
         }
     }
 }
@@ -188,10 +236,27 @@ pub struct Expr {
 
 #[derive(Clone, Debug)]
 pub enum StmtKind {
-    Let { name: String, id: VarId, mutable: bool, ty: Option<Ty>, init: Expr },
-    Assign { target: Expr, value: Expr },
-    If { cond: Expr, then: Block, els: Option<Block> },
-    While { id: LoopId, cond: Expr, body: Block },
+    Let {
+        name: String,
+        id: VarId,
+        mutable: bool,
+        ty: Option<Ty>,
+        init: Expr,
+    },
+    Assign {
+        target: Expr,
+        value: Expr,
+    },
+    If {
+        cond: Expr,
+        then: Block,
+        els: Option<Block>,
+    },
+    While {
+        id: LoopId,
+        cond: Expr,
+        body: Block,
+    },
     Break,
     Continue,
     Ret(Option<Expr>),

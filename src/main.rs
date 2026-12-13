@@ -60,7 +60,10 @@ pub struct Args {
 
 fn parse_args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
-    let mut a = Args { cmd: it.next().ok_or(USAGE)?, ..Default::default() };
+    let mut a = Args {
+        cmd: it.next().ok_or(USAGE)?,
+        ..Default::default()
+    };
     if a.cmd == "--explain" {
         a.file = Some(it.next().ok_or(USAGE)?);
         return Ok(a);
@@ -70,7 +73,10 @@ fn parse_args() -> Result<Args, String> {
     }
     while let Some(x) = it.next() {
         let mut val = |name: &str| it.next().ok_or_else(|| format!("{name} needs a value"));
-        let num = |name: &str, v: String| v.parse::<u64>().map_err(|_| format!("{name} needs a number"));
+        let num = |name: &str, v: String| {
+            v.parse::<u64>()
+                .map_err(|_| format!("{name} needs a number"))
+        };
         match x.as_str() {
             "--target" => a.target = Some(val("--target")?),
             "--cpu" => a.cpu = Some(val("--cpu")?),
@@ -112,11 +118,16 @@ fn resolve_target(a: &Args, file: &str) -> Target {
 }
 
 pub fn compile(a: &Args, file: &str, t: &mut driver::Timings, use_cache: bool) -> Artifact {
-    let src = std::fs::read_to_string(file).unwrap_or_else(|e| fail(diag::line(file, "E0404", &e.to_string())));
+    let src = std::fs::read_to_string(file)
+        .unwrap_or_else(|e| fail(diag::line(file, "E0404", &e.to_string())));
     let target = resolve_target(a, file);
     for p in &a.fs_allow {
         if !p.starts_with('/') {
-            fail(diag::line(file, "E0306", &format!("fs allow-list entry `{p}` is not absolute")));
+            fail(diag::line(
+                file,
+                "E0306",
+                &format!("fs allow-list entry `{p}` is not absolute"),
+            ));
         }
     }
     let t0 = std::time::Instant::now();
@@ -148,9 +159,16 @@ fn build_key(src: &str, p: &driver::Program, target: &Target, fs_allow: &[String
     h.update(b"build\0");
     h.update(env!("CARGO_PKG_VERSION").as_bytes());
     // the compiler itself is part of the key: a rebuilt xir never reuses old artifacts
-    if let Some(md) = std::env::current_exe().ok().and_then(|e| std::fs::metadata(e).ok()) {
+    if let Some(md) = std::env::current_exe()
+        .ok()
+        .and_then(|e| std::fs::metadata(e).ok())
+    {
         h.update(&md.len().to_le_bytes());
-        let mtime = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).unwrap_or_default();
+        let mtime = md
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .unwrap_or_default();
         h.update(&mtime.as_nanos().to_le_bytes());
     }
     for s in [&target.triple, &target.cpu, &target.features] {
@@ -187,7 +205,12 @@ fn run(a: &Args, prof: bool) -> ! {
     let art = load(a, &f);
     // same gate as on a destination device: verifier + target match against this host
     driver::verify_artifact(&art, &Target::host(), &f).unwrap_or_else(|l| fail_lines(l));
-    let opts = jit::RunOpts { seed: a.seed, prof: prof || a.trace.is_some(), trace: a.trace.clone(), cache: !a.no_cache };
+    let opts = jit::RunOpts {
+        seed: a.seed,
+        prof: prof || a.trace.is_some(),
+        trace: a.trace.clone(),
+        cache: !a.no_cache,
+    };
     let (code, _) = jit::run(&art, &f, opts).unwrap_or_else(|l| fail_lines(l));
     std::process::exit(code);
 }
@@ -205,29 +228,52 @@ fn main() {
         }
         "check" => {
             let f = file();
-            let src = std::fs::read_to_string(&f).unwrap_or_else(|e| fail(diag::line(&f, "E0404", &e.to_string())));
+            let src = std::fs::read_to_string(&f)
+                .unwrap_or_else(|e| fail(diag::line(&f, "E0404", &e.to_string())));
             driver::frontend(&src, &f).unwrap_or_else(|d| fail(d));
             println!("ok {f}");
         }
         "build" => {
             let f = file();
             let art = compile(&a, &f, &mut driver::Timings::default(), false);
-            let out = a.out.clone().unwrap_or_else(|| std::path::Path::new(&f).with_extension("exb").to_string_lossy().into_owned());
-            std::fs::write(&out, art.encode()).unwrap_or_else(|e| fail(diag::line(&out, "E0404", &e.to_string())));
-            let total: usize = art.bitcode.len() + art.mods.iter().map(|m| m.bitcode.len()).sum::<usize>();
-            println!("built {out} triple={} cpu={} modules={} bitcode={total}", art.target.triple, art.target.cpu, art.mods.len());
+            let out = a.out.clone().unwrap_or_else(|| {
+                std::path::Path::new(&f)
+                    .with_extension("exb")
+                    .to_string_lossy()
+                    .into_owned()
+            });
+            std::fs::write(&out, art.encode())
+                .unwrap_or_else(|e| fail(diag::line(&out, "E0404", &e.to_string())));
+            let total: usize =
+                art.bitcode.len() + art.mods.iter().map(|m| m.bitcode.len()).sum::<usize>();
+            println!(
+                "built {out} triple={} cpu={} modules={} bitcode={total}",
+                art.target.triple,
+                art.target.cpu,
+                art.mods.len()
+            );
         }
         "verify" => {
             let f = file();
             let art = driver::read_artifact(&f).unwrap_or_else(|l| fail_lines(l));
-            let dest = if a.target.is_some() { resolve_target(&a, &f) } else { Target::host() };
+            let dest = if a.target.is_some() {
+                resolve_target(&a, &f)
+            } else {
+                Target::host()
+            };
             driver::verify_artifact(&art, &dest, &f).unwrap_or_else(|l| fail_lines(l));
-            println!("ok {f} verifier=pass target={} cpu={}", dest.triple, dest.cpu);
+            println!(
+                "ok {f} verifier=pass target={} cpu={}",
+                dest.triple, dest.cpu
+            );
         }
         "ir" => {
             let f = file();
             let art = driver::read_artifact(&f).unwrap_or_else(|l| fail_lines(l));
-            print!("{}", driver::ir_text(&art, &f).unwrap_or_else(|l| fail_lines(l)));
+            print!(
+                "{}",
+                driver::ir_text(&art, &f).unwrap_or_else(|l| fail_lines(l))
+            );
         }
         "run" => run(&a, false),
         "prof" => run(&a, true),

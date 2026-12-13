@@ -8,7 +8,7 @@
 //!   (stackless). They take the task handle first and return the coroutine handle.
 
 use crate::ast::*;
-use crate::check::{Iface, Sigs, FnSig};
+use crate::check::{FnSig, Iface, Sigs};
 use crate::llvm::cstr;
 use crate::regions::{FnRegions, Place, Regions};
 use crate::target::{Arch, Target};
@@ -16,7 +16,10 @@ use llvm_sys::core::*;
 use llvm_sys::debuginfo::*;
 use llvm_sys::prelude::*;
 use llvm_sys::target::*;
-use llvm_sys::{LLVMAttributeFunctionIndex, LLVMAttributeReturnIndex, LLVMIntPredicate, LLVMLinkage, LLVMModuleFlagBehavior, LLVMRealPredicate, LLVMUnnamedAddr};
+use llvm_sys::{
+    LLVMAttributeFunctionIndex, LLVMAttributeReturnIndex, LLVMIntPredicate, LLVMLinkage,
+    LLVMModuleFlagBehavior, LLVMRealPredicate, LLVMUnnamedAddr,
+};
 use std::collections::HashMap;
 use std::ffi::c_uint;
 
@@ -111,7 +114,12 @@ pub struct Codegen<'a> {
 }
 
 /// Emit `m` into a new module owned by `ctx`. The caller runs verification and passes.
-pub fn emit(u: &Unit, m: &Module, td: LLVMTargetDataRef, ctx: LLVMContextRef) -> (LLVMModuleRef, SlotTable) {
+pub fn emit(
+    u: &Unit,
+    m: &Module,
+    td: LLVMTargetDataRef,
+    ctx: LLVMContextRef,
+) -> (LLVMModuleRef, SlotTable) {
     unsafe {
         let module = LLVMModuleCreateWithNameInContext(cstr(u.src_name).as_ptr(), ctx);
         LLVMSetTarget(module, cstr(&u.target.triple).as_ptr());
@@ -120,7 +128,13 @@ pub fn emit(u: &Unit, m: &Module, td: LLVMTargetDataRef, ctx: LLVMContextRef) ->
         LLVMDisposeMessage(dl);
 
         let dib = LLVMCreateDIBuilder(module);
-        let di_file = LLVMDIBuilderCreateFile(dib, u.src_name.as_ptr().cast(), u.src_name.len(), u.src_dir.as_ptr().cast(), u.src_dir.len());
+        let di_file = LLVMDIBuilderCreateFile(
+            dib,
+            u.src_name.as_ptr().cast(),
+            u.src_name.len(),
+            u.src_dir.as_ptr().cast(),
+            u.src_dir.len(),
+        );
         let producer = concat!("xir ", env!("CARGO_PKG_VERSION"));
         LLVMDIBuilderCreateCompileUnit(
             dib,
@@ -146,7 +160,13 @@ pub fn emit(u: &Unit, m: &Module, td: LLVMTargetDataRef, ctx: LLVMContextRef) ->
         let i32t = LLVMInt32TypeInContext(ctx);
         let flag = |k: &str, v: u64| {
             let md = LLVMValueAsMetadata(LLVMConstInt(i32t, v, 0));
-            LLVMAddModuleFlag(module, LLVMModuleFlagBehavior::LLVMModuleFlagBehaviorWarning, k.as_ptr().cast(), k.len(), md);
+            LLVMAddModuleFlag(
+                module,
+                LLVMModuleFlagBehavior::LLVMModuleFlagBehaviorWarning,
+                k.as_ptr().cast(),
+                k.len(),
+                md,
+            );
         };
         flag("Debug Info Version", LLVMDebugMetadataVersion() as u64);
         flag("Dwarf Version", 5);
@@ -264,7 +284,13 @@ impl Codegen<'_> {
 
     fn str_attr(&self, f: LLVMValueRef, k: &str, v: &str) {
         unsafe {
-            let a = LLVMCreateStringAttribute(self.ctx, k.as_ptr().cast(), k.len() as u32, v.as_ptr().cast(), v.len() as u32);
+            let a = LLVMCreateStringAttribute(
+                self.ctx,
+                k.as_ptr().cast(),
+                k.len() as u32,
+                v.as_ptr().cast(),
+                v.len() as u32,
+            );
             LLVMAddAttributeAtIndex(f, LLVMAttributeFunctionIndex, a);
         }
     }
@@ -279,7 +305,9 @@ impl Codegen<'_> {
 
     fn ext_attr(&self, f: LLVMValueRef, idx: c_uint, t: &Ty) {
         match t {
-            Ty::Int(i) if i.bits < 32 => self.enum_attr(f, idx, if i.signed { "signext" } else { "zeroext" }),
+            Ty::Int(i) if i.bits < 32 => {
+                self.enum_attr(f, idx, if i.signed { "signext" } else { "zeroext" })
+            }
             Ty::Bool => self.enum_attr(f, idx, "zeroext"),
             _ => {}
         }
@@ -356,7 +384,16 @@ impl Codegen<'_> {
     }
 
     fn call(&self, f: Fn, args: &mut [LLVMValueRef]) -> LLVMValueRef {
-        unsafe { LLVMBuildCall2(self.b, f.1, f.0, args.as_mut_ptr(), args.len() as u32, c"".as_ptr()) }
+        unsafe {
+            LLVMBuildCall2(
+                self.b,
+                f.1,
+                f.0,
+                args.as_mut_ptr(),
+                args.len() as u32,
+                c"".as_ptr(),
+            )
+        }
     }
 
     fn intrinsic(&self, name: &str, tys: &mut [LLVMTypeRef]) -> Fn {
@@ -377,7 +414,11 @@ impl Codegen<'_> {
 
     fn symbol(&self, name: &str, is_main_fn: bool) -> String {
         if self.u.module == "main" {
-            if is_main_fn { ENTRY_SYMBOL.to_string() } else { name.to_string() }
+            if is_main_fn {
+                ENTRY_SYMBOL.to_string()
+            } else {
+                name.to_string()
+            }
         } else {
             module_symbol(self.u.module, name, self.u.generation)
         }
@@ -394,7 +435,11 @@ impl Codegen<'_> {
                 params.push(self.ptr());
             }
             params.extend(sig.params.iter().map(|p| self.ty(p)));
-            let ret = if sig.is_async { self.ptr() } else { self.ty(&sig.ret) };
+            let ret = if sig.is_async {
+                self.ptr()
+            } else {
+                self.ty(&sig.ret)
+            };
             LLVMFunctionType(ret, params.as_mut_ptr(), params.len() as u32, 0)
         }
     }
@@ -403,8 +448,10 @@ impl Codegen<'_> {
         let sig = self.u.sigs[&f.name].clone();
         unsafe {
             if f.body.is_none() {
-                let mut params: Vec<LLVMTypeRef> = f.params.iter().map(|p| self.ty(&p.ty)).collect();
-                let fty = LLVMFunctionType(self.ty(&f.ret), params.as_mut_ptr(), params.len() as u32, 0);
+                let mut params: Vec<LLVMTypeRef> =
+                    f.params.iter().map(|p| self.ty(&p.ty)).collect();
+                let fty =
+                    LLVMFunctionType(self.ty(&f.ret), params.as_mut_ptr(), params.len() as u32, 0);
                 let fv = LLVMAddFunction(self.module, cstr(&f.name).as_ptr(), fty);
                 for (i, p) in f.params.iter().enumerate() {
                     self.ext_attr(fv, i as c_uint + 1, &p.ty);
@@ -432,7 +479,13 @@ impl Codegen<'_> {
     fn subprogram(&mut self, fv: LLVMValueRef, name: &str, linkage: &str, line: u32, local: bool) {
         unsafe {
             let mut none: [LLVMMetadataRef; 0] = [];
-            let sub_ty = LLVMDIBuilderCreateSubroutineType(self.dib, self.di_file, none.as_mut_ptr(), 0, LLVMDIFlagZero);
+            let sub_ty = LLVMDIBuilderCreateSubroutineType(
+                self.dib,
+                self.di_file,
+                none.as_mut_ptr(),
+                0,
+                LLVMDIFlagZero,
+            );
             let sp = LLVMDIBuilderCreateFunction(
                 self.dib,
                 self.di_file,
@@ -457,10 +510,21 @@ impl Codegen<'_> {
     fn di_type(&self, t: &Ty) -> Option<LLVMMetadataRef> {
         unsafe {
             let basic = |name: &str, bits: u64, enc: u32| {
-                LLVMDIBuilderCreateBasicType(self.dib, name.as_ptr().cast(), name.len(), bits, enc, LLVMDIFlagZero)
+                LLVMDIBuilderCreateBasicType(
+                    self.dib,
+                    name.as_ptr().cast(),
+                    name.len(),
+                    bits,
+                    enc,
+                    LLVMDIFlagZero,
+                )
             };
             match t {
-                Ty::Int(i) => Some(basic(&t.to_string(), i.bits as u64, if i.signed { 5 } else { 8 })),
+                Ty::Int(i) => Some(basic(
+                    &t.to_string(),
+                    i.bits as u64,
+                    if i.signed { 5 } else { 8 },
+                )),
                 Ty::F32 => Some(basic("f32", 32, 4)),
                 Ty::F64 => Some(basic("f64", 64, 4)),
                 Ty::Bool => Some(basic("bool", 8, 2)),
@@ -468,7 +532,14 @@ impl Codegen<'_> {
                     let et = self.di_type(e)?;
                     let lt = self.ty(t);
                     let mut sub = [LLVMDIBuilderGetOrCreateSubrange(self.dib, 0, *n as i64)];
-                    Some(LLVMDIBuilderCreateArrayType(self.dib, self.size_of(lt) * 8, self.align_of(lt) * 8, et, sub.as_mut_ptr(), 1))
+                    Some(LLVMDIBuilderCreateArrayType(
+                        self.dib,
+                        self.size_of(lt) * 8,
+                        self.align_of(lt) * 8,
+                        et,
+                        sub.as_mut_ptr(),
+                        1,
+                    ))
                 }
                 _ => None,
             }
@@ -478,16 +549,46 @@ impl Codegen<'_> {
     fn declare_var(&mut self, slot: LLVMValueRef, name: &str, t: &Ty, line: u32, col: u32) {
         let Some(dt) = self.di_type(t) else { return };
         unsafe {
-            let v = LLVMDIBuilderCreateAutoVariable(self.dib, self.scope, name.as_ptr().cast(), name.len(), self.di_file, line, dt, 1, LLVMDIFlagZero, 0);
+            let v = LLVMDIBuilderCreateAutoVariable(
+                self.dib,
+                self.scope,
+                name.as_ptr().cast(),
+                name.len(),
+                self.di_file,
+                line,
+                dt,
+                1,
+                LLVMDIFlagZero,
+                0,
+            );
             let expr = LLVMDIBuilderCreateExpression(self.dib, std::ptr::null_mut(), 0);
-            let loc = LLVMDIBuilderCreateDebugLocation(self.ctx, line, col, self.scope, std::ptr::null_mut());
-            LLVMDIBuilderInsertDeclareAtEnd(self.dib, slot, v, expr, loc, LLVMGetInsertBlock(self.b));
+            let loc = LLVMDIBuilderCreateDebugLocation(
+                self.ctx,
+                line,
+                col,
+                self.scope,
+                std::ptr::null_mut(),
+            );
+            LLVMDIBuilderInsertDeclareAtEnd(
+                self.dib,
+                slot,
+                v,
+                expr,
+                loc,
+                LLVMGetInsertBlock(self.b),
+            );
         }
     }
 
     fn set_loc(&self, line: u32, col: u32) {
         unsafe {
-            let loc = LLVMDIBuilderCreateDebugLocation(self.ctx, line, col, self.scope, std::ptr::null_mut());
+            let loc = LLVMDIBuilderCreateDebugLocation(
+                self.ctx,
+                line,
+                col,
+                self.scope,
+                std::ptr::null_mut(),
+            );
             LLVMSetCurrentDebugLocation2(self.b, loc);
         }
     }
@@ -551,7 +652,13 @@ impl Codegen<'_> {
         let (fv, _) = self.funcs[&f.name];
         self.vars.clear();
         let sym = self.symbol(&f.name, f.name == "main");
-        self.subprogram(fv, &f.name, &sym, f.span.line, self.u.module == "main" && f.name != "main");
+        self.subprogram(
+            fv,
+            &f.name,
+            &sym,
+            f.span.line,
+            self.u.module == "main" && f.name != "main",
+        );
         let name_str = self.string(format!("{}\0", f.name).as_bytes());
         unsafe {
             let entry = LLVMAppendBasicBlockInContext(self.ctx, fv, c"entry".as_ptr());
@@ -604,7 +711,8 @@ impl Codegen<'_> {
             }
             if regions.frame {
                 let slot = self.alloca_ll(self.ptr(), "frame.region");
-                let label = self.string(format!("{}@{}:{}\0", f.name, self.u.src_name, f.span.line).as_bytes());
+                let label = self
+                    .string(format!("{}@{}:{}\0", f.name, self.u.src_name, f.span.line).as_bytes());
                 let r = self.call_rt("xir_rt_region_new", &mut [label]);
                 self.store(r, slot);
                 self.fs_mut().frame_region = Some(slot);
@@ -635,9 +743,19 @@ impl Codegen<'_> {
     }
 
     /// Coroutine prologue in `entry`: id, allocation through the runtime, begin.
-    fn begin_coroutine(&mut self, fv: LLVMValueRef, ret: &Ty, entry: LLVMBasicBlockRef, start: LLVMBasicBlockRef) {
+    fn begin_coroutine(
+        &mut self,
+        fv: LLVMValueRef,
+        ret: &Ty,
+        entry: LLVMBasicBlockRef,
+        start: LLVMBasicBlockRef,
+    ) {
         unsafe {
-            let pty = if *ret == Ty::Unit { self.i8t() } else { self.ty(ret) };
+            let pty = if *ret == Ty::Unit {
+                self.i8t()
+            } else {
+                self.ty(ret)
+            };
             let promise = self.alloca_ll(pty, "promise");
             LLVMSetAlignment(promise, PROMISE_ALIGN);
             self.fs_mut().ret_slot = Some(promise);
@@ -675,7 +793,10 @@ impl Codegen<'_> {
             LLVMBuildBr(self.b, suspend);
             self.at(suspend);
             let end_f = self.intrinsic("llvm.coro.end", &mut []);
-            self.call(end_f, &mut [hdl, LLVMConstInt(self.i1t(), 0, 0), self.token_none()]);
+            self.call(
+                end_f,
+                &mut [hdl, LLVMConstInt(self.i1t(), 0, 0), self.token_none()],
+            );
             LLVMBuildRet(self.b, hdl);
             let st = self.fs_mut();
             st.hdl = hdl;
@@ -688,7 +809,13 @@ impl Codegen<'_> {
     fn suspend(&mut self, final_: bool) {
         unsafe {
             let f = self.intrinsic("llvm.coro.suspend", &mut []);
-            let s = self.call(f, &mut [self.token_none(), LLVMConstInt(self.i1t(), final_ as u64, 0)]);
+            let s = self.call(
+                f,
+                &mut [
+                    self.token_none(),
+                    LLVMConstInt(self.i1t(), final_ as u64, 0),
+                ],
+            );
             let (cleanup, suspend) = (self.fs().cleanup, self.fs().suspend);
             let sw = LLVMBuildSwitch(self.b, s, suspend, 2);
             LLVMAddCase(sw, LLVMConstInt(self.i8t(), 1, 0), cleanup);
@@ -701,7 +828,11 @@ impl Codegen<'_> {
     }
 
     /// `while !cond() { block(); suspend }` around runtime polling calls.
-    fn wait_until(&mut self, mut check: impl FnMut(&mut Self) -> LLVMValueRef, mut block: impl FnMut(&mut Self)) {
+    fn wait_until(
+        &mut self,
+        mut check: impl FnMut(&mut Self) -> LLVMValueRef,
+        mut block: impl FnMut(&mut Self),
+    ) {
         unsafe {
             let head = self.new_block("wait.check");
             let park = self.new_block("wait.park");
@@ -709,7 +840,13 @@ impl Codegen<'_> {
             self.br(head);
             self.at(head);
             let d = check(self);
-            let is = LLVMBuildICmp(self.b, LLVMIntPredicate::LLVMIntNE, d, self.c32(0), c"".as_ptr());
+            let is = LLVMBuildICmp(
+                self.b,
+                LLVMIntPredicate::LLVMIntNE,
+                d,
+                self.c32(0),
+                c"".as_ptr(),
+            );
             LLVMBuildCondBr(self.b, is, done, park);
             self.at(park);
             block(self);
@@ -750,9 +887,19 @@ impl Codegen<'_> {
 
     fn free_loop_regions(&mut self, all: bool) {
         let slots: Vec<LLVMValueRef> = if all {
-            self.fs().loops.iter().rev().filter_map(|l| l.region).collect()
+            self.fs()
+                .loops
+                .iter()
+                .rev()
+                .filter_map(|l| l.region)
+                .collect()
         } else {
-            self.fs().loops.last().and_then(|l| l.region).into_iter().collect()
+            self.fs()
+                .loops
+                .last()
+                .and_then(|l| l.region)
+                .into_iter()
+                .collect()
         };
         for slot in slots {
             let r = self.load(self.ptr(), slot);
@@ -812,7 +959,11 @@ impl Codegen<'_> {
                     let c = self.expr(cond);
                     let then_bb = self.new_block("then");
                     let end_bb = self.new_block("endif");
-                    let else_bb = if els.is_some() { self.new_block("else") } else { end_bb };
+                    let else_bb = if els.is_some() {
+                        self.new_block("else")
+                    } else {
+                        end_bb
+                    };
                     LLVMBuildCondBr(self.b, c, then_bb, else_bb);
                     self.at(then_bb);
                     self.block(then);
@@ -836,14 +987,27 @@ impl Codegen<'_> {
                     self.at(body_bb);
                     let region = if self.fs().regions.loops.contains(id) {
                         let slot = self.alloca_ll(self.ptr(), "iter.region");
-                        let label = self.string(format!("{}@{}:{} loop\0", self.fs().name, self.u.src_name, s.span.line).as_bytes());
+                        let label = self.string(
+                            format!(
+                                "{}@{}:{} loop\0",
+                                self.fs().name,
+                                self.u.src_name,
+                                s.span.line
+                            )
+                            .as_bytes(),
+                        );
                         let r = self.call_rt("xir_rt_region_new", &mut [label]);
                         self.store(r, slot);
                         Some(slot)
                     } else {
                         None
                     };
-                    self.fs_mut().loops.push(Loop { id: *id, cond: cond_bb, end: end_bb, region });
+                    self.fs_mut().loops.push(Loop {
+                        id: *id,
+                        cond: cond_bb,
+                        end: end_bb,
+                        region,
+                    });
                     self.block(body);
                     if !self.terminated() {
                         self.free_loop_regions(false);
@@ -890,15 +1054,35 @@ impl Codegen<'_> {
             self.set_loc(line, col);
             let name = self.fs().name_str;
             let file = self.file_str;
-            self.call_rt("xir_rt_trap", &mut [self.c32(kind as u64), file, self.c32(line as u64), self.c32(col as u64), name]);
+            self.call_rt(
+                "xir_rt_trap",
+                &mut [
+                    self.c32(kind as u64),
+                    file,
+                    self.c32(line as u64),
+                    self.c32(col as u64),
+                    name,
+                ],
+            );
             LLVMBuildUnreachable(self.b);
             self.at(cont_bb);
         }
     }
 
-    fn checked_arith(&mut self, op: &str, it: IntTy, l: LLVMValueRef, r: LLVMValueRef, e: &Expr) -> LLVMValueRef {
+    fn checked_arith(
+        &mut self,
+        op: &str,
+        it: IntTy,
+        l: LLVMValueRef,
+        r: LLVMValueRef,
+        e: &Expr,
+    ) -> LLVMValueRef {
         unsafe {
-            let name = format!("llvm.{}{}.with.overflow", if it.signed { "s" } else { "u" }, op);
+            let name = format!(
+                "llvm.{}{}.with.overflow",
+                if it.signed { "s" } else { "u" },
+                op
+            );
             let f = self.intrinsic(&name, &mut [LLVMTypeOf(l)]);
             let res = self.call(f, &mut [l, r]);
             let v = self.extract(res, 0);
@@ -919,7 +1103,11 @@ impl Codegen<'_> {
         unsafe { LLVMBuildAnd(self.b, a, b, c"".as_ptr()) }
     }
     fn const_int(&self, t: LLVMTypeRef, bits: u32, v: i128) -> LLVMValueRef {
-        let mask: u128 = if bits >= 128 { u128::MAX } else { (1u128 << bits) - 1 };
+        let mask: u128 = if bits >= 128 {
+            u128::MAX
+        } else {
+            (1u128 << bits) - 1
+        };
         unsafe { LLVMConstInt(t, ((v as u128) & mask) as u64, 0) }
     }
     /// Widen an integer index or length to i64 by its signedness.
@@ -952,7 +1140,17 @@ impl Codegen<'_> {
                             let ok = self.icmp(LLVMIntPredicate::LLVMIntULT, i, self.c64(*n));
                             self.guard(ok, Trap::Bounds, e.span.line, e.span.col);
                             let mut ix = [self.c64(0), i];
-                            (LLVMBuildInBoundsGEP2(self.b, bt, bp, ix.as_mut_ptr(), 2, c"".as_ptr()), et)
+                            (
+                                LLVMBuildInBoundsGEP2(
+                                    self.b,
+                                    bt,
+                                    bp,
+                                    ix.as_mut_ptr(),
+                                    2,
+                                    c"".as_ptr(),
+                                ),
+                                et,
+                            )
                         }
                         _ => {
                             let v = self.expr(base);
@@ -962,7 +1160,17 @@ impl Codegen<'_> {
                             let ok = self.icmp(LLVMIntPredicate::LLVMIntULT, i, n);
                             self.guard(ok, Trap::Bounds, e.span.line, e.span.col);
                             let mut ix = [i];
-                            (LLVMBuildInBoundsGEP2(self.b, et, p, ix.as_mut_ptr(), 1, c"".as_ptr()), et)
+                            (
+                                LLVMBuildInBoundsGEP2(
+                                    self.b,
+                                    et,
+                                    p,
+                                    ix.as_mut_ptr(),
+                                    1,
+                                    c"".as_ptr(),
+                                ),
+                                et,
+                            )
                         }
                     }
                 }
@@ -980,13 +1188,26 @@ impl Codegen<'_> {
     }
 
     /// Store `count` copies of `val` (or of the array at `tmp`) at `dst`.
-    fn fill(&mut self, dst: LLVMValueRef, et: LLVMTypeRef, count: LLVMValueRef, val: Option<LLVMValueRef>, tmp: Option<LLVMValueRef>) {
+    fn fill(
+        &mut self,
+        dst: LLVMValueRef,
+        et: LLVMTypeRef,
+        count: LLVMValueRef,
+        val: Option<LLVMValueRef>,
+        tmp: Option<LLVMValueRef>,
+    ) {
         unsafe {
             if let Some(v) = val
                 && LLVMIsNull(v) != 0
             {
                 let size = LLVMBuildMul(self.b, count, self.c64(self.size_of(et)), c"".as_ptr());
-                LLVMBuildMemSet(self.b, dst, LLVMConstInt(self.i8t(), 0, 0), size, self.align_of(et));
+                LLVMBuildMemSet(
+                    self.b,
+                    dst,
+                    LLVMConstInt(self.i8t(), 0, 0),
+                    size,
+                    self.align_of(et),
+                );
                 return;
             }
             let pre = LLVMGetInsertBlock(self.b);
@@ -1017,13 +1238,22 @@ impl Codegen<'_> {
     fn store_array(&mut self, e: &Expr, dst: LLVMValueRef) {
         unsafe {
             let at = self.ty(&e.ty);
-            let Ty::Array(elem, n) = &e.ty else { unreachable!() };
+            let Ty::Array(elem, n) = &e.ty else {
+                unreachable!()
+            };
             let et = self.ty(elem);
             match &e.kind {
                 ExprKind::ArrayLit(elems) => {
                     for (i, el) in elems.iter().enumerate() {
                         let mut ix = [self.c64(0), self.c64(i as u64)];
-                        let p = LLVMBuildInBoundsGEP2(self.b, at, dst, ix.as_mut_ptr(), 2, c"".as_ptr());
+                        let p = LLVMBuildInBoundsGEP2(
+                            self.b,
+                            at,
+                            dst,
+                            ix.as_mut_ptr(),
+                            2,
+                            c"".as_ptr(),
+                        );
                         if matches!(el.ty, Ty::Array(..)) {
                             self.store_array(el, p);
                         } else {
@@ -1058,7 +1288,12 @@ impl Codegen<'_> {
         match st.regions.alloc.get(&site) {
             Some(Place::Frame) => self.load(self.ptr(), st.frame_region.expect("frame region")),
             Some(Place::Loop(l)) => {
-                let slot = st.loops.iter().find(|x| x.id == *l).and_then(|x| x.region).expect("loop region");
+                let slot = st
+                    .loops
+                    .iter()
+                    .find(|x| x.id == *l)
+                    .and_then(|x| x.region)
+                    .expect("loop region");
                 self.load(self.ptr(), slot)
             }
             Some(Place::Ret) => st.ret_region,
@@ -1069,7 +1304,13 @@ impl Codegen<'_> {
     // ---------- calls and async ----------
 
     fn site_label(&mut self, e: &Expr) -> LLVMValueRef {
-        let s = format!("{}@{}:{}:{}\0", self.fs().name, self.u.trap_path, e.span.line, e.span.col);
+        let s = format!(
+            "{}@{}:{}:{}\0",
+            self.fs().name,
+            self.u.trap_path,
+            e.span.line,
+            e.span.col
+        );
         self.string(s.as_bytes())
     }
 
@@ -1100,7 +1341,14 @@ impl Codegen<'_> {
                 return std::ptr::null_mut();
             }
             let pf = self.intrinsic("llvm.coro.promise", &mut []);
-            let p = self.call(pf, &mut [h, self.c32(PROMISE_ALIGN as u64), LLVMConstInt(self.i1t(), 0, 0)]);
+            let p = self.call(
+                pf,
+                &mut [
+                    h,
+                    self.c32(PROMISE_ALIGN as u64),
+                    LLVMConstInt(self.i1t(), 0, 0),
+                ],
+            );
             self.load(self.ty(ret), p)
         }
     }
@@ -1132,7 +1380,13 @@ impl Codegen<'_> {
         }
     }
 
-    fn call_args(&mut self, sig: &FnSig, args: &[Expr], task: Option<LLVMValueRef>, region: Option<LLVMValueRef>) -> Vec<LLVMValueRef> {
+    fn call_args(
+        &mut self,
+        sig: &FnSig,
+        args: &[Expr],
+        task: Option<LLVMValueRef>,
+        region: Option<LLVMValueRef>,
+    ) -> Vec<LLVMValueRef> {
         let mut vals = Vec::new();
         if sig.is_async {
             vals.push(task.expect("task handle"));
@@ -1234,7 +1488,9 @@ impl Codegen<'_> {
     }
 
     fn spawn(&mut self, e: &Expr, call: &Expr) -> LLVMValueRef {
-        let ExprKind::Call(callee, args) = &call.kind else { unreachable!() };
+        let ExprKind::Call(callee, args) = &call.kind else {
+            unreachable!()
+        };
         let sig = self.sig_of(callee);
         let task = self.fs().task;
         let slot = self.fs().nursery.expect("nursery");
@@ -1242,7 +1498,13 @@ impl Codegen<'_> {
             Callee::Named(n) => n.clone(),
             Callee::Module(m, f) => format!("{m}.{f}"),
         };
-        let text = format!("{callee_name} spawned at {}@{}:{}:{}\0", self.fs().name, self.u.trap_path, e.span.line, e.span.col);
+        let text = format!(
+            "{callee_name} spawned at {}@{}:{}:{}\0",
+            self.fs().name,
+            self.u.trap_path,
+            e.span.line,
+            e.span.col
+        );
         let label = self.string(text.as_bytes());
         let region = sig.ret.carries_region().then(|| self.region_for(e.site));
         let mut vals = Vec::new();
@@ -1251,7 +1513,11 @@ impl Codegen<'_> {
         }
         // the new task becomes current here: module slots resolve with its generation
         let nt = self.call_rt("xir_rt_task_new", &mut [task, slot, label]);
-        let f = if sig.is_async { self.callee_fn(callee) } else { self.wrapper(callee) };
+        let f = if sig.is_async {
+            self.callee_fn(callee)
+        } else {
+            self.wrapper(callee)
+        };
         let mut all = vec![nt];
         if let Some(r) = region {
             all.push(r);
@@ -1271,7 +1537,12 @@ impl Codegen<'_> {
         }
     }
 
-    fn lib_call(&mut self, name: &str, ret: LLVMTypeRef, args: &mut [LLVMValueRef]) -> LLVMValueRef {
+    fn lib_call(
+        &mut self,
+        name: &str,
+        ret: LLVMTypeRef,
+        args: &mut [LLVMValueRef],
+    ) -> LLVMValueRef {
         unsafe {
             let sym = format!("xir_lib_{name}_{}", self.lib_variant());
             let mut ptys: Vec<LLVMTypeRef> = args.iter().map(|a| LLVMTypeOf(*a)).collect();
@@ -1293,10 +1564,24 @@ impl Codegen<'_> {
                     (if it.signed { 0 } else { 1 }, w, self.null(), self.c64(0))
                 }
                 Ty::F32 | Ty::F64 => {
-                    let d = if *t == Ty::F32 { LLVMBuildFPExt(self.b, v, LLVMDoubleTypeInContext(self.ctx), c"".as_ptr()) } else { v };
-                    (2, LLVMBuildBitCast(self.b, d, self.i64t(), c"".as_ptr()), self.null(), self.c64(0))
+                    let d = if *t == Ty::F32 {
+                        LLVMBuildFPExt(self.b, v, LLVMDoubleTypeInContext(self.ctx), c"".as_ptr())
+                    } else {
+                        v
+                    };
+                    (
+                        2,
+                        LLVMBuildBitCast(self.b, d, self.i64t(), c"".as_ptr()),
+                        self.null(),
+                        self.c64(0),
+                    )
                 }
-                Ty::Bool => (3, LLVMBuildZExt(self.b, v, self.i64t(), c"".as_ptr()), self.null(), self.c64(0)),
+                Ty::Bool => (
+                    3,
+                    LLVMBuildZExt(self.b, v, self.i64t(), c"".as_ptr()),
+                    self.null(),
+                    self.c64(0),
+                ),
                 _ => (4, self.c64(0), self.extract(v, 0), self.extract(v, 1)),
             };
             self.call_rt("xir_rt_print", &mut [self.c32(kind), bits, p, n]);
@@ -1320,7 +1605,10 @@ impl Codegen<'_> {
                         self.print_val(v, &a.ty);
                     }
                     if name == "println" {
-                        self.call_rt("xir_rt_print", &mut [self.c32(5), self.c64(0), self.null(), self.c64(0)]);
+                        self.call_rt(
+                            "xir_rt_print",
+                            &mut [self.c32(5), self.c64(0), self.null(), self.c64(0)],
+                        );
                     }
                     std::ptr::null_mut()
                 }
@@ -1337,11 +1625,17 @@ impl Codegen<'_> {
                     let nonneg = self.icmp(LLVMIntPredicate::LLVMIntSGE, n, self.c64(0));
                     self.guard(nonneg, Trap::Bounds, line, col);
                     let et = self.ty(&args[1].ty);
-                    let it = IntTy { signed: false, bits: 64 };
+                    let it = IntTy {
+                        signed: false,
+                        bits: 64,
+                    };
                     let size = self.checked_arith("mul", it, n, self.c64(self.size_of(et)), e);
                     let val = self.expr(&args[1]);
                     let region = self.region_for(e.site);
-                    let p = self.call_rt("xir_rt_alloc", &mut [region, size, self.c64(self.align_of(et) as u64)]);
+                    let p = self.call_rt(
+                        "xir_rt_alloc",
+                        &mut [region, size, self.c64(self.align_of(et) as u64)],
+                    );
                     self.fill(p, et, n, Some(val), None);
                     self.view(p, n)
                 }
@@ -1351,11 +1645,20 @@ impl Codegen<'_> {
                     let (dn, sn) = (self.extract(d, 1), self.extract(s, 1));
                     let same = self.icmp(LLVMIntPredicate::LLVMIntEQ, dn, sn);
                     self.guard(same, Trap::Bounds, line, col);
-                    let Ty::Buf(et) = &args[0].ty else { unreachable!() };
+                    let Ty::Buf(et) = &args[0].ty else {
+                        unreachable!()
+                    };
                     let esz = self.size_of(self.ty(et));
                     let bytes = LLVMBuildMul(self.b, dn, self.c64(esz), nm);
                     let al = self.align_of(self.ty(et));
-                    LLVMBuildMemMove(self.b, self.extract(d, 0), al, self.extract(s, 0), al, bytes);
+                    LLVMBuildMemMove(
+                        self.b,
+                        self.extract(d, 0),
+                        al,
+                        self.extract(s, 0),
+                        al,
+                        bytes,
+                    );
                     std::ptr::null_mut()
                 }
                 "now_ns" => self.call_rt("xir_rt_now_ns", &mut []),
@@ -1375,20 +1678,33 @@ impl Codegen<'_> {
                 "read_file" => {
                     let p = self.expr(&args[0]);
                     let task = self.fs().task;
-                    let op = self.call_rt("xir_rt_read_file", &mut [task, self.extract(p, 0), self.extract(p, 1)]);
+                    let op = self.call_rt(
+                        "xir_rt_read_file",
+                        &mut [task, self.extract(p, 0), self.extract(p, 1)],
+                    );
                     self.suspend(false);
                     let region = self.region_for(e.site);
                     let op_ptr = self.alloca_ll(self.ptr(), "io.ptr");
                     let op_len = self.alloca_ll(self.i64t(), "io.len");
-                    let err = self.call_rt("xir_rt_op_buf", &mut [task, op, region, op_ptr, op_len]);
-                    let v = self.view(self.load(self.ptr(), op_ptr), self.load(self.i64t(), op_len));
+                    let err =
+                        self.call_rt("xir_rt_op_buf", &mut [task, op, region, op_ptr, op_len]);
+                    let v = self.view(
+                        self.load(self.ptr(), op_ptr),
+                        self.load(self.i64t(), op_len),
+                    );
                     self.res_value(&e.ty, v, err)
                 }
                 "write_file" => {
                     let p = self.expr(&args[0]);
                     let d = self.expr(&args[1]);
                     let task = self.fs().task;
-                    let mut a = [task, self.extract(p, 0), self.extract(p, 1), self.extract(d, 0), self.extract(d, 1)];
+                    let mut a = [
+                        task,
+                        self.extract(p, 0),
+                        self.extract(p, 1),
+                        self.extract(d, 0),
+                        self.extract(d, 1),
+                    ];
                     let op = self.call_rt("xir_rt_write_file", &mut a);
                     self.suspend(false);
                     let out = self.alloca_ll(self.i64t(), "io.n");
@@ -1418,7 +1734,8 @@ impl Codegen<'_> {
                 }
                 "val" => {
                     let r = self.expr(&args[0]);
-                    let ok = self.icmp(LLVMIntPredicate::LLVMIntEQ, self.extract(r, 1), self.c32(0));
+                    let ok =
+                        self.icmp(LLVMIntPredicate::LLVMIntEQ, self.extract(r, 1), self.c32(0));
                     self.guard(ok, Trap::ResErr, line, col);
                     self.extract(r, 0)
                 }
@@ -1430,7 +1747,9 @@ impl Codegen<'_> {
                     let c = self.expr(&args[0]);
                     let nz = self.icmp(LLVMIntPredicate::LLVMIntNE, c, self.c32(0));
                     self.guard(nz, Trap::ResErr, line, col);
-                    let Ty::Res(inner) = &e.ty else { unreachable!() };
+                    let Ty::Res(inner) = &e.ty else {
+                        unreachable!()
+                    };
                     let zero = LLVMConstNull(self.ty(inner));
                     self.res_value(&e.ty, zero, c)
                 }
@@ -1444,8 +1763,16 @@ impl Codegen<'_> {
                     let b = self.expr(&args[0]);
                     let flag = self.alloca_ll(self.i32t(), "sum.ovf");
                     let i64t = self.i64t();
-                    let s = self.lib_call("sum_i64", i64t, &mut [self.extract(b, 0), self.extract(b, 1), flag]);
-                    let ok = self.icmp(LLVMIntPredicate::LLVMIntEQ, self.load(self.i32t(), flag), self.c32(0));
+                    let s = self.lib_call(
+                        "sum_i64",
+                        i64t,
+                        &mut [self.extract(b, 0), self.extract(b, 1), flag],
+                    );
+                    let ok = self.icmp(
+                        LLVMIntPredicate::LLVMIntEQ,
+                        self.load(self.i32t(), flag),
+                        self.c32(0),
+                    );
                     self.guard(ok, Trap::Overflow, line, col);
                     s
                 }
@@ -1454,13 +1781,22 @@ impl Codegen<'_> {
                     let v = self.expr(&args[1]);
                     let w = LLVMBuildZExt(self.b, v, self.i32t(), nm);
                     let i64t = self.i64t();
-                    self.lib_call("count_u8", i64t, &mut [self.extract(b, 0), self.extract(b, 1), w])
+                    self.lib_call(
+                        "count_u8",
+                        i64t,
+                        &mut [self.extract(b, 0), self.extract(b, 1), w],
+                    )
                 }
                 "find" | "edit_distance" => {
                     let a = self.expr(&args[0]);
                     let b = self.expr(&args[1]);
                     let i64t = self.i64t();
-                    let mut v = [self.extract(a, 0), self.extract(a, 1), self.extract(b, 0), self.extract(b, 1)];
+                    let mut v = [
+                        self.extract(a, 0),
+                        self.extract(a, 1),
+                        self.extract(b, 0),
+                        self.extract(b, 1),
+                    ];
                     self.lib_call(name, i64t, &mut v)
                 }
                 _ => unreachable!("builtin {name}"),
@@ -1515,7 +1851,8 @@ impl Codegen<'_> {
                     Callee::Named(n) if !self.u.sigs.contains_key(n) => self.builtin(e, n, args),
                     Callee::Named(n) if self.u.sigs[n].ext => {
                         let f = self.funcs[n];
-                        let mut vals: Vec<LLVMValueRef> = args.iter().map(|a| self.expr(a)).collect();
+                        let mut vals: Vec<LLVMValueRef> =
+                            args.iter().map(|a| self.expr(a)).collect();
                         self.call(f, &mut vals)
                     }
                     _ => self.user_call(e, callee, args),
@@ -1530,13 +1867,17 @@ impl Codegen<'_> {
                     LLVMBuildCondBr(self.b, is_err, fail_bb, ok_bb);
                     self.at(fail_bb);
                     let ret_ty = self.fs().ret.clone();
-                    let Ty::Res(inner_ret) = &ret_ty else { unreachable!() };
+                    let Ty::Res(inner_ret) = &ret_ty else {
+                        unreachable!()
+                    };
                     let out = self.res_value(&ret_ty, LLVMConstNull(self.ty(inner_ret)), err);
                     self.emit_ret(Some(out));
                     self.at(ok_bb);
                     self.extract(r, 0)
                 }
-                ExprKind::ArrayLit(_) | ExprKind::ArrayRepeat(..) => unreachable!("array value in scalar context"),
+                ExprKind::ArrayLit(_) | ExprKind::ArrayRepeat(..) => {
+                    unreachable!("array value in scalar context")
+                }
             }
         }
     }
@@ -1584,7 +1925,8 @@ impl Codegen<'_> {
                             let nz = self.icmp(LLVMIntNE, b, LLVMConstInt(t, 0, 0));
                             self.guard(nz, Trap::DivZero, e.span.line, e.span.col);
                             if s {
-                                let is_min = self.icmp(LLVMIntEQ, a, self.const_int(t, it.bits, it.min()));
+                                let is_min =
+                                    self.icmp(LLVMIntEQ, a, self.const_int(t, it.bits, it.min()));
                                 let is_m1 = self.icmp(LLVMIntEQ, b, self.const_int(t, it.bits, -1));
                                 let bad = self.and(is_min, is_m1);
                                 let ok = LLVMBuildNot(self.b, bad, nm);
@@ -1663,28 +2005,42 @@ impl Codegen<'_> {
                     let r = if t.bits < f.bits {
                         LLVMBuildTrunc(self.b, x, tt, nm)
                     } else if t.bits > f.bits {
-                        if f.signed { LLVMBuildSExt(self.b, x, tt, nm) } else { LLVMBuildZExt(self.b, x, tt, nm) }
+                        if f.signed {
+                            LLVMBuildSExt(self.b, x, tt, nm)
+                        } else {
+                            LLVMBuildZExt(self.b, x, tt, nm)
+                        }
                     } else {
                         x
                     };
                     let mut ok = LLVMConstInt(self.i1t(), 1, 0);
                     if t.bits < f.bits {
-                        let back = if t.signed { LLVMBuildSExt(self.b, r, ft, nm) } else { LLVMBuildZExt(self.b, r, ft, nm) };
+                        let back = if t.signed {
+                            LLVMBuildSExt(self.b, r, ft, nm)
+                        } else {
+                            LLVMBuildZExt(self.b, r, ft, nm)
+                        };
                         ok = self.icmp(LLVMIntPredicate::LLVMIntEQ, back, x);
                     }
                     if f.signed && !t.signed {
-                        let nonneg = self.icmp(LLVMIntPredicate::LLVMIntSGE, x, LLVMConstInt(ft, 0, 0));
+                        let nonneg =
+                            self.icmp(LLVMIntPredicate::LLVMIntSGE, x, LLVMConstInt(ft, 0, 0));
                         ok = self.and(ok, nonneg);
                     }
                     if !f.signed && t.signed {
-                        let nonneg = self.icmp(LLVMIntPredicate::LLVMIntSGE, r, LLVMConstInt(tt, 0, 0));
+                        let nonneg =
+                            self.icmp(LLVMIntPredicate::LLVMIntSGE, r, LLVMConstInt(tt, 0, 0));
                         ok = self.and(ok, nonneg);
                     }
                     self.guard(ok, Trap::Cast, line, col);
                     r
                 }
                 (Ty::Int(f), Ty::F32 | Ty::F64) => {
-                    if f.signed { LLVMBuildSIToFP(self.b, x, tt, nm) } else { LLVMBuildUIToFP(self.b, x, tt, nm) }
+                    if f.signed {
+                        LLVMBuildSIToFP(self.b, x, tt, nm)
+                    } else {
+                        LLVMBuildUIToFP(self.b, x, tt, nm)
+                    }
                 }
                 (Ty::F32, Ty::F64) => LLVMBuildFPExt(self.b, x, tt, nm),
                 (Ty::F64, Ty::F32) => LLVMBuildFPTrunc(self.b, x, tt, nm),
@@ -1693,7 +2049,10 @@ impl Codegen<'_> {
                     let tr = self.intrinsic("llvm.trunc", &mut [ft]);
                     let xt = self.call(tr, &mut [x]);
                     let (lo, hi) = if t.signed {
-                        (-(2f64.powi(t.bits as i32 - 1)), 2f64.powi(t.bits as i32 - 1))
+                        (
+                            -(2f64.powi(t.bits as i32 - 1)),
+                            2f64.powi(t.bits as i32 - 1),
+                        )
                     } else {
                         (0.0, 2f64.powi(t.bits as i32))
                     };
@@ -1702,7 +2061,11 @@ impl Codegen<'_> {
                     let lt = self.fcmp(LLVMRealOLT, x, LLVMConstReal(ft, hi));
                     let ok = self.and(ge, lt);
                     self.guard(ok, Trap::Cast, line, col);
-                    if t.signed { LLVMBuildFPToSI(self.b, x, tt, nm) } else { LLVMBuildFPToUI(self.b, x, tt, nm) }
+                    if t.signed {
+                        LLVMBuildFPToSI(self.b, x, tt, nm)
+                    } else {
+                        LLVMBuildFPToUI(self.b, x, tt, nm)
+                    }
                 }
                 _ => unreachable!("checker rejects cast {from} -> {to}"),
             }
@@ -1752,7 +2115,14 @@ impl Codegen<'_> {
             LLVMBuildRet(self.b, z);
             let h = helper(self, "xir_coro_promise", self.ptr());
             let pf = self.intrinsic("llvm.coro.promise", &mut []);
-            let pr = self.call(pf, &mut [h, self.c32(PROMISE_ALIGN as u64), LLVMConstInt(self.i1t(), 0, 0)]);
+            let pr = self.call(
+                pf,
+                &mut [
+                    h,
+                    self.c32(PROMISE_ALIGN as u64),
+                    LLVMConstInt(self.i1t(), 0, 0),
+                ],
+            );
             LLVMBuildRet(self.b, pr);
         }
     }
@@ -1762,7 +2132,10 @@ fn contains_spawn(b: &Block) -> bool {
     fn e(x: &Expr) -> bool {
         match &x.kind {
             ExprKind::Spawn(_) => true,
-            ExprKind::Unary(_, a) | ExprKind::Cast(a, _) | ExprKind::ArrayRepeat(a, _) | ExprKind::Try(a) => e(a),
+            ExprKind::Unary(_, a)
+            | ExprKind::Cast(a, _)
+            | ExprKind::ArrayRepeat(a, _)
+            | ExprKind::Try(a) => e(a),
             ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => e(a) || e(b),
             ExprKind::Call(_, args) | ExprKind::ArrayLit(args) => args.iter().any(e),
             _ => false,
@@ -1772,7 +2145,9 @@ fn contains_spawn(b: &Block) -> bool {
         match &st.kind {
             StmtKind::Let { init, .. } => e(init),
             StmtKind::Assign { target, value } => e(target) || e(value),
-            StmtKind::If { cond, then, els } => e(cond) || contains_spawn(then) || els.as_ref().is_some_and(contains_spawn),
+            StmtKind::If { cond, then, els } => {
+                e(cond) || contains_spawn(then) || els.as_ref().is_some_and(contains_spawn)
+            }
             StmtKind::While { cond, body, .. } => e(cond) || contains_spawn(body),
             StmtKind::Ret(v) => v.as_ref().is_some_and(e),
             StmtKind::Expr(x) => e(x),

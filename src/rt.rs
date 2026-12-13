@@ -201,7 +201,11 @@ fn rt() -> &'static mut Runtime {
 }
 
 fn cs(p: *const c_char) -> String {
-    if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() }
+    if p.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+    }
 }
 
 unsafe extern "C" {
@@ -218,7 +222,11 @@ fn write_stdout(b: &[u8]) {
 
 impl Runtime {
     fn now(&self) -> u64 {
-        if self.cfg.seed.is_some() { self.vclock } else { self.t0.elapsed().as_nanos() as u64 }
+        if self.cfg.seed.is_some() {
+            self.vclock
+        } else {
+            self.t0.elapsed().as_nanos() as u64
+        }
     }
 
     fn rand(&mut self) -> u64 {
@@ -298,7 +306,9 @@ impl Runtime {
             return;
         }
         for m in 0..self.mods.len() {
-            let mtime = std::fs::metadata(&self.mods[m].path).and_then(|md| md.modified()).ok();
+            let mtime = std::fs::metadata(&self.mods[m].path)
+                .and_then(|md| md.modified())
+                .ok();
             if mtime.is_none() || mtime == self.mods[m].mtime {
                 continue;
             }
@@ -309,7 +319,11 @@ impl Runtime {
                 Ok((slot_addrs, tracker)) => {
                     // the previous latest generation may now be unreferenced
                     let prev = next - 1;
-                    self.mods[m].gens.push(Some(Gen { slot_addrs, refs: 0, tracker }));
+                    self.mods[m].gens.push(Some(Gen {
+                        slot_addrs,
+                        refs: 0,
+                        tracker,
+                    }));
                     let mut drop_tracker = None;
                     if let Some(slot) = self.mods[m].gens.get_mut(prev as usize)
                         && let Some(g) = slot
@@ -339,27 +353,46 @@ impl Runtime {
     }
 }
 
-pub fn init(cfg: Config, helpers: Helpers, mods: Vec<ModState>, slot_mod: Vec<usize>, compile: Option<CompileFn>, remove: Option<RemoveFn>) {
+pub fn init(
+    cfg: Config,
+    helpers: Helpers,
+    mods: Vec<ModState>,
+    slot_mod: Vec<usize>,
+    compile: Option<CompileFn>,
+    remove: Option<RemoveFn>,
+) {
     let (job_tx, job_rx) = mpsc::channel::<Job>();
     let (done_tx, done_rx) = mpsc::channel::<Done>();
     let allow = sandbox::Allow::new(&cfg.fs_allow);
     let mode = sandbox::spawn_pool(job_rx, done_tx, allow, 4, |job, allow| {
         let result = match job.kind {
-            JobKind::Read(p) => OpResult::Buf(allow.check(&p, false).and_then(|p| std::fs::read(p).map_err(os_code))),
-            JobKind::Write(p, data) => {
-                OpResult::Int(allow.check(&p, true).and_then(|p| std::fs::write(p, &data).map(|_| data.len() as i64).map_err(os_code)))
-            }
+            JobKind::Read(p) => OpResult::Buf(
+                allow
+                    .check(&p, false)
+                    .and_then(|p| std::fs::read(p).map_err(os_code)),
+            ),
+            JobKind::Write(p, data) => OpResult::Int(allow.check(&p, true).and_then(|p| {
+                std::fs::write(p, &data)
+                    .map(|_| data.len() as i64)
+                    .map_err(os_code)
+            })),
         };
         Done { op: job.op, result }
     });
     let seed = cfg.seed;
-    let perf = if cfg.prof { crate::perf::Counters::open() } else { None };
+    let perf = if cfg.prof {
+        crate::perf::Counters::open()
+    } else {
+        None
+    };
     let mut r = Box::new(Runtime {
         cfg,
         helpers,
         t0: Instant::now(),
         vclock: 0,
-        rng: seed.map(|s| s.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1).unwrap_or(1),
+        rng: seed
+            .map(|s| s.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+            .unwrap_or(1),
         next_id: 0,
         next_op: 1,
         seq: 0,
@@ -470,7 +503,8 @@ fn finish(t: *mut Task) {
     if !n.is_null() {
         let n = unsafe { &mut *n };
         n.running -= 1;
-        if n.running == 0 && !n.owner.is_null() && unsafe { (*n.owner).block } == Block::Nursery(n) {
+        if n.running == 0 && !n.owner.is_null() && unsafe { (*n.owner).block } == Block::Nursery(n)
+        {
             let since = unsafe { (*n.owner).block_since };
             unsafe { (*n.owner).joined.push((task.id, now.saturating_sub(since))) };
             r.wake(n.owner);
@@ -526,7 +560,12 @@ fn run_task(t: *mut Task) {
         s.cycles += c1.wrapping_sub(c0);
         if tracing {
             let ts = if r.cfg.seed.is_some() { vt } else { wall0 };
-            r.slices.push(Slice { tid: task().id, name: "run", ts, dur: cpu });
+            r.slices.push(Slice {
+                tid: task().id,
+                name: "run",
+                ts,
+                dur: cpu,
+            });
         }
         if (r.helpers.done)(top) != 0 {
             task().stack.pop();
@@ -645,7 +684,11 @@ pub fn run_main(entry: usize, kind: i32) -> i32 {
             start(root, h);
             rt().current = std::ptr::null_mut();
             run_until(root);
-            let code = if kind == 3 { unsafe { *((rt().helpers.promise)(h) as *const i32) } } else { 0 };
+            let code = if kind == 3 {
+                unsafe { *((rt().helpers.promise)(h) as *const i32) }
+            } else {
+                0
+            };
             free_task(root);
             code
         }
@@ -692,16 +735,26 @@ fn report(r: &Runtime) -> String {
     let hw = r.perf.is_some();
     out.push_str(&format!(
         "prof mode={} sandbox={} hw_counters={}\n",
-        if r.cfg.seed.is_some() { "deterministic" } else { "real" },
+        if r.cfg.seed.is_some() {
+            "deterministic"
+        } else {
+            "real"
+        },
         r.sandbox_mode,
         if hw { "on" } else { "n/a" }
     ));
-    out.push_str("task\tparent\tlabel\tcpu_ms\tio_ms\tsleep_ms\tsched_ms\tjoin_ms\truns\tinstr\tcycles\n");
+    out.push_str(
+        "task\tparent\tlabel\tcpu_ms\tio_ms\tsleep_ms\tsched_ms\tjoin_ms\truns\tinstr\tcycles\n",
+    );
     let mut rows: Vec<&Row> = r.rows.iter().collect();
     rows.sort_by_key(|x| x.id);
     for x in &rows {
         let s = x.stats;
-        let (i, c) = if hw { (s.instr.to_string(), s.cycles.to_string()) } else { ("n/a".into(), "n/a".into()) };
+        let (i, c) = if hw {
+            (s.instr.to_string(), s.cycles.to_string())
+        } else {
+            ("n/a".into(), "n/a".into())
+        };
         out.push_str(&format!(
             "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
             x.id,
@@ -718,7 +771,11 @@ fn report(r: &Runtime) -> String {
         ));
     }
     out.push_str("region\tpeak_bytes\tallocs\n");
-    let mut labels: Vec<(String, &LabelStats)> = r.labels.iter().map(|(k, v)| (cs(*k as *const c_char), v)).collect();
+    let mut labels: Vec<(String, &LabelStats)> = r
+        .labels
+        .iter()
+        .map(|(k, v)| (cs(*k as *const c_char), v))
+        .collect();
     labels.sort_by(|a, b| b.1.peak.cmp(&a.1.peak).then(a.0.cmp(&b.0)));
     for (l, s) in labels {
         out.push_str(&format!("{l}\t{}\t{}\n", s.peak, s.allocs));
@@ -730,16 +787,34 @@ fn report(r: &Runtime) -> String {
 /// From the root, follow the joined child that kept its parent waiting longest.
 fn critical_path(rows: &[&Row]) -> String {
     let by_id: HashMap<u64, &&Row> = rows.iter().map(|r| (r.id, r)).collect();
-    let Some(mut cur) = rows.iter().find(|r| r.parent == 0) else { return "-".into() };
+    let Some(mut cur) = rows.iter().find(|r| r.parent == 0) else {
+        return "-".into();
+    };
     let mut parts = Vec::new();
     loop {
         let s = cur.stats;
-        let dominant = [("cpu", s.cpu), ("io", s.io), ("sleep", s.sleep), ("sched", s.sched), ("join", s.sync)]
-            .into_iter()
-            .max_by_key(|x| x.1)
-            .unwrap();
-        parts.push(format!("{} ({}ms, mostly {})", cur.label, ms(cur.end.saturating_sub(cur.start)), dominant.0));
-        let next = cur.joined.iter().filter(|(_, w)| *w > 0).max_by_key(|(_, w)| *w).and_then(|(id, _)| by_id.get(id));
+        let dominant = [
+            ("cpu", s.cpu),
+            ("io", s.io),
+            ("sleep", s.sleep),
+            ("sched", s.sched),
+            ("join", s.sync),
+        ]
+        .into_iter()
+        .max_by_key(|x| x.1)
+        .unwrap();
+        parts.push(format!(
+            "{} ({}ms, mostly {})",
+            cur.label,
+            ms(cur.end.saturating_sub(cur.start)),
+            dominant.0
+        ));
+        let next = cur
+            .joined
+            .iter()
+            .filter(|(_, w)| *w > 0)
+            .max_by_key(|(_, w)| *w)
+            .and_then(|(id, _)| by_id.get(id));
         match next {
             Some(n) => cur = n,
             None => break,
@@ -788,13 +863,22 @@ fn trace_json(r: &Runtime) -> String {
             s.dur as f64 / 1e3
         ));
     }
-    format!("{{\"traceEvents\":[\n{}\n],\"displayTimeUnit\":\"ms\"}}\n", ev.join(",\n"))
+    format!(
+        "{{\"traceEvents\":[\n{}\n],\"displayTimeUnit\":\"ms\"}}\n",
+        ev.join(",\n")
+    )
 }
 
 // ---------- entry points called by generated code ----------
 
 #[unsafe(no_mangle)]
-pub extern "C" fn xir_rt_trap(kind: u32, file: *const c_char, line: u32, col: u32, func: *const c_char) {
+pub extern "C" fn xir_rt_trap(
+    kind: u32,
+    file: *const c_char,
+    line: u32,
+    col: u32,
+    func: *const c_char,
+) {
     flush_stdout();
     let msg = match kind {
         1 => "integer overflow",
@@ -826,7 +910,14 @@ pub extern "C" fn xir_rt_trap(kind: u32, file: *const c_char, line: u32, col: u3
 pub extern "C" fn xir_rt_region_new(label: *const c_char) -> *mut c_void {
     let r = rt();
     r.regions_alive += 1;
-    Box::into_raw(Box::new(Region { label, chunks: Vec::new(), cur: 0, end: 0, bytes: 0 })).cast()
+    Box::into_raw(Box::new(Region {
+        label,
+        chunks: Vec::new(),
+        cur: 0,
+        end: 0,
+        bytes: 0,
+    }))
+    .cast()
 }
 
 #[unsafe(no_mangle)]
@@ -862,7 +953,11 @@ pub extern "C" fn xir_rt_alloc(reg: *mut c_void, size: u64, align: u64) -> *mut 
         reg.cur = at + size;
         return at as *mut u8;
     }
-    let cap = if size + align > CHUNK / 4 { size } else { CHUNK };
+    let cap = if size + align > CHUNK / 4 {
+        size
+    } else {
+        CHUNK
+    };
     let layout = std::alloc::Layout::from_size_align(cap, align.max(16)).expect("allocation size");
     let p = unsafe { std::alloc::alloc(layout) };
     if p.is_null() {
@@ -933,7 +1028,8 @@ pub extern "C" fn xir_rt_sleep(t: *mut Task, ms: i64) {
     let deadline = r.now() + (ms.max(0) as u64).saturating_mul(1_000_000);
     r.seq += 1;
     let seq = r.seq;
-    r.timers.push(std::cmp::Reverse((deadline, seq, t as usize)));
+    r.timers
+        .push(std::cmp::Reverse((deadline, seq, t as usize)));
 }
 
 #[unsafe(no_mangle)]
@@ -945,7 +1041,11 @@ fn submit(t: *mut Task, kind: JobKind) -> i64 {
     r.next_op += 1;
     r.ops.insert(op, (OpResult::Pending, t));
     r.inflight += 1;
-    r.jobs.as_ref().unwrap().send(Job { op, kind }).expect("io pool");
+    r.jobs
+        .as_ref()
+        .unwrap()
+        .send(Job { op, kind })
+        .expect("io pool");
     if r.cfg.seed.is_some() {
         // deterministic: complete in place; the task only yields
         let d = r.done_rx.recv().expect("io pool");
@@ -968,13 +1068,25 @@ pub extern "C" fn xir_rt_read_file(t: *mut Task, p: *const u8, n: i64) -> i64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn xir_rt_write_file(t: *mut Task, p: *const u8, n: i64, d: *const u8, dn: i64) -> i64 {
+pub extern "C" fn xir_rt_write_file(
+    t: *mut Task,
+    p: *const u8,
+    n: i64,
+    d: *const u8,
+    dn: i64,
+) -> i64 {
     let data = unsafe { std::slice::from_raw_parts(d, dn as usize) }.to_vec();
     submit(t, JobKind::Write(bytes(p, n), data))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn xir_rt_op_buf(_t: *mut Task, op: i64, reg: *mut c_void, out_p: *mut *mut u8, out_n: *mut i64) -> i32 {
+pub extern "C" fn xir_rt_op_buf(
+    _t: *mut Task,
+    op: i64,
+    reg: *mut c_void,
+    out_p: *mut *mut u8,
+    out_n: *mut i64,
+) -> i32 {
     let (res, _) = rt().ops.remove(&(op as u64)).expect("io op");
     match res {
         OpResult::Buf(Ok(v)) => {
@@ -1014,12 +1126,20 @@ pub extern "C" fn xir_rt_op_i64(_t: *mut Task, op: i64, out: *mut i64) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn xir_rt_task_new(parent: *mut Task, slot: *mut *mut Nursery, label: *const c_char) -> *mut Task {
+pub extern "C" fn xir_rt_task_new(
+    parent: *mut Task,
+    slot: *mut *mut Nursery,
+    label: *const c_char,
+) -> *mut Task {
     rt().poll_reload();
     let t = new_task(parent, cs(label));
     unsafe {
         if (*slot).is_null() {
-            *slot = Box::into_raw(Box::new(Nursery { owner: parent, tasks: Vec::new(), running: 0 }));
+            *slot = Box::into_raw(Box::new(Nursery {
+                owner: parent,
+                tasks: Vec::new(),
+                running: 0,
+            }));
         }
         let n = &mut **slot;
         n.tasks.push(t);
@@ -1082,10 +1202,17 @@ pub extern "C" fn xir_rt_nursery_free(slot: *mut *mut Nursery) {
 pub extern "C" fn xir_rt_slot(i: u32) -> usize {
     let r = rt();
     let m = r.slot_mod[i as usize];
-    let g = if r.current.is_null() { r.main_gens[m] } else { unsafe { (&(*r.current).gens)[m] } };
+    let g = if r.current.is_null() {
+        r.main_gens[m]
+    } else {
+        unsafe { (&(*r.current).gens)[m] }
+    };
     match &r.mods[m].gens[g as usize] {
         Some(g_) => g_.slot_addrs[i as usize],
-        None => die(10, format!("module {} gen {g} called after unload", r.mods[m].name)),
+        None => die(
+            10,
+            format!("module {} gen {g} called after unload", r.mods[m].name),
+        ),
     }
 }
 
@@ -1094,9 +1221,15 @@ pub fn symbols() -> Vec<(&'static str, usize)> {
     vec![
         ("xir_rt_trap", xir_rt_trap as *const () as usize),
         ("xir_rt_region_new", xir_rt_region_new as *const () as usize),
-        ("xir_rt_region_free", xir_rt_region_free as *const () as usize),
+        (
+            "xir_rt_region_free",
+            xir_rt_region_free as *const () as usize,
+        ),
         ("xir_rt_alloc", xir_rt_alloc as *const () as usize),
-        ("xir_rt_frame_alloc", xir_rt_frame_alloc as *const () as usize),
+        (
+            "xir_rt_frame_alloc",
+            xir_rt_frame_alloc as *const () as usize,
+        ),
         ("xir_rt_frame_free", xir_rt_frame_free as *const () as usize),
         ("xir_rt_print", xir_rt_print as *const () as usize),
         ("xir_rt_now_ns", xir_rt_now_ns as *const () as usize),
@@ -1114,9 +1247,18 @@ pub fn symbols() -> Vec<(&'static str, usize)> {
         ("xir_rt_task_done", xir_rt_task_done as *const () as usize),
         ("xir_rt_wait_task", xir_rt_wait_task as *const () as usize),
         ("xir_rt_task_root", xir_rt_task_root as *const () as usize),
-        ("xir_rt_nursery_done", xir_rt_nursery_done as *const () as usize),
-        ("xir_rt_nursery_block", xir_rt_nursery_block as *const () as usize),
-        ("xir_rt_nursery_free", xir_rt_nursery_free as *const () as usize),
+        (
+            "xir_rt_nursery_done",
+            xir_rt_nursery_done as *const () as usize,
+        ),
+        (
+            "xir_rt_nursery_block",
+            xir_rt_nursery_block as *const () as usize,
+        ),
+        (
+            "xir_rt_nursery_free",
+            xir_rt_nursery_free as *const () as usize,
+        ),
         ("xir_rt_slot", xir_rt_slot as *const () as usize),
     ]
 }
