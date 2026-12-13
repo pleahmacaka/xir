@@ -1,6 +1,6 @@
 # Xir: Agent-First Systems Language
 
-One-page plan. Status: Step 1 done, Step 2 next.
+One-page plan. Status: Steps 1, 2 and 3 done.
 
 Naming: language **Xir**, source extension `.xr`, CLI `xir`, build artifact **exb** (execution binary, `.exb`).
 
@@ -37,24 +37,40 @@ Bare-metal MCU targets, GC, ownership annotations, function multiversioning, JSO
 3. **SOTA-first library and measurement.** Built-in profiler and pipeline benchmark, first set of library functions, a naive reference implementation per function used as a test oracle with differential fuzzing.
    Done when every library function ships with an oracle, a benchmark, and a per-target performance record.
 
-## Step 1 status
+## Status
 
-Done criterion met: `examples/hello.xr` builds for `x86_64-unknown-linux-gnu`/`x86-64-v3` and `aarch64-unknown-linux-gnu`/`neoverse-n1`, both pass the verifier, and it runs through ORC JIT (covered by `cargo test`).
+All three done criteria are met and covered by `cargo test`:
+
+1. `examples/hello.xr` builds for `x86_64-unknown-linux-gnu`/`x86-64-v3` and `aarch64-unknown-linux-gnu`/`neoverse-n1`, passes the verifier on both, and runs through ORC JIT.
+2. A concurrent program (100 tasks with sleeps) and an IO program run with the exit leak check at zero; escaping references are compile errors (E0601, E0602); a module is replaced at a spawn boundary while the process keeps running, and an interface change is refused (E0901).
+3. Every library function (`sort sum count find edit_distance`) has a naive oracle, differential fuzzing over all variants, a benchmark against a baseline, and a per-target record (`perf/x86_64-pc-linux-gnu.sapphirerapids.tsv`) with a 15% regression gate.
 
 | Item | State |
 |---|---|
-| Frontend (lexer, parser, `.xr`) | done |
-| Own checks (types, mutability, missing return, loop control, literal ranges, constant bounds) | done |
-| LLVM IR lowering, verifier before and after O3 | done |
-| Target-pinned builds, CPU/feature names validated against LLVM tables | done |
-| exb artifact with target metadata and debug info (line tables) | done |
-| Verify + target match on the destination (`xir verify`, also gating `xir run`) | done |
-| ORC JIT execution, C ABI FFI to process symbols | done |
-| One-line grouped diagnostics, `--explain` | done |
-| Safety checks (overflow, div, shift, cast, bounds) with LLVM removing proven ones | done |
-| Cached-objects execution mode | not started |
-| Variable-level debug info (only line tables now) | not started |
-| Feature check for named CPUs (now: CPU name equality, or baseline level + host features) | limited by the LLVM C API |
+| Frontend, own checks, LLVM IR, verifier before and after O3 | done |
+| Target-pinned builds, CPU/feature names and implied features from LLVM tables | done |
+| exb artifact (multi-module) with target metadata, line tables and variable debug info | done |
+| Verify + target match on the destination, gating `xir run` | done |
+| ORC JIT, C ABI FFI, cached-objects mode, build cache for the edit loop | done |
+| Region inference (frame, loop iteration, caller return region), escape check | done |
+| Async by default with sync inference, `sync fn` assertion, stackless LLVM coroutines | done |
+| Structured concurrency (`spawn`, `wait`, scope joins), executor, IO thread pool | done |
+| fs sandbox: compile-time constant paths, run-time resolve + prefix check, Landlock on IO threads | done |
+| Module replacement per module at spawn boundaries, generations unloaded when unused | done |
+| Errors as values (`res[T]`, `?`), deterministic seeded scheduler with virtual time | done |
+| Profiler (CPU, IO, sleep, scheduler, join waits, hw counters, critical path, region peaks), Perfetto trace | done |
+| `xir bench` stage timings, `jit=cold/cached`, noise warning | done |
+| Library with oracles, fuzzing, perf records, regression gate | done |
+| aarch64 `neon` variants | compiled only on aarch64 hosts; untested here (x86_64 machine) |
+| Hardware counters | wired via perf_event_open; this VM exposes no PMU, so `n/a` |
+
+Measured here (shared 4-vCPU VM, noisy: run-to-run spread up to about 20%): `count` avx2 about 18x and `find` avx2 about 12x over a naive loop, `edit_distance` about 40x over Wagner-Fischer (bit-parallel), `sum` about 1.4x over a checked loop, `sort` 1.1 to 1.4x over Rust's `sort_unstable` (MSD radix; memory bound on this machine).
+
+## Answers to the open questions
+
+- Async call semantics: sequential-looking code. A call starts eagerly and is awaited in place; concurrency is explicit with `spawn`. This keeps side-effect order without effect tracking.
+- Lowering: stackless LLVM switched-resume coroutines, confirmed. Frames come from the runtime; the promise holds the result.
+- A library function may switch algorithms by input size internally (e.g. `sort` uses the std sort for small inputs); the result is defined by the oracle only.
 
 ## Detailed goals
 
@@ -69,9 +85,3 @@ Done criterion met: `examples/hello.xr` builds for `x86_64-unknown-linux-gnu`/`x
 - fs fallback on targets without Landlock: check at `open` only
 - `--explain CODE` for long-form diagnostics
 - Per-target regression gate when a library implementation is replaced (speed and oracle match)
-
-## Open questions
-
-- Async call semantics: sequential-looking code with implicit suspension, or dataflow style where calls start eagerly and are awaited at first use (requires effect tracking to keep side-effect order)
-- Stackless LLVM coroutines are assumed for the async lowering; confirm
-- Whether a library function may switch algorithms internally by input size, invisible to the caller
