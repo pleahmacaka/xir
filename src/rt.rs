@@ -635,6 +635,8 @@ fn run_until(root: *mut Task) {
                 if r.cfg.seed.is_some() {
                     r.vclock = deadline;
                 } else {
+                    // output written so far becomes visible before the process idles
+                    flush_stdout();
                     let wait = std::time::Duration::from_nanos(deadline - now);
                     if r.inflight > 0 {
                         if let Ok(d) = r.done_rx.recv_timeout(wait) {
@@ -658,6 +660,7 @@ fn run_until(root: *mut Task) {
             continue;
         }
         if r.inflight > 0 {
+            flush_stdout();
             if let Ok(d) = r.done_rx.recv() {
                 deliver(d);
             }
