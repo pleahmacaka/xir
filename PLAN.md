@@ -64,13 +64,13 @@ All three done criteria are met and covered by `cargo test`:
 | aarch64 `neon` variants | compiled only on aarch64 hosts; untested here (x86_64 machine) |
 | Hardware counters | wired via perf_event_open; this VM exposes no PMU, so `n/a` |
 
-Measured here (shared 4-vCPU VM, noisy: run-to-run spread up to about 20%): `count` avx2 about 18x and `find` avx2 about 12x over a naive loop, `edit_distance` about 40x over Wagner-Fischer (bit-parallel), `sum` about 1.4x over a checked loop, `sort` 1.1 to 1.4x over Rust's `sort_unstable` (MSD radix; memory bound on this machine).
+Measured here (shared 4-vCPU VM, noisy: run-to-run spread up to about 20%): `count` avx2 about 18x and `find` avx2 about 12x over a naive loop, `edit_distance` about 40x over Wagner-Fischer (bit-parallel), `sum` about 1.4x over a checked loop, `sort` about 2.3x over Rust's `sort_unstable` at 1M (parallel MSD radix on scoped threads; 1.3 to 3x across random, narrow-range, skewed, duplicate-heavy and presorted inputs at 1M to 10M; inputs under 128K use the std sort).
 
 ## Answers to the open questions
 
 - Async call semantics: sequential-looking code. A call starts eagerly and is awaited in place; concurrency is explicit with `spawn`. This keeps side-effect order without effect tracking.
 - Lowering: stackless LLVM switched-resume coroutines, confirmed. Frames come from the runtime; the promise holds the result.
-- A library function may switch algorithms by input size internally (e.g. `sort` uses the std sort for small inputs); the result is defined by the oracle only.
+- A library function may switch algorithms by input size internally (e.g. `sort` uses the std sort for small inputs and the run-merging sort for nearly sorted ones) or use worker threads inside one call; the result is defined by the oracle only.
 
 ## Detailed goals
 

@@ -75,82 +75,267 @@ pub mod oracle {
 
 // ---------- portable kernels (generic variant, and the shared parts) ----------
 
-/// MSD radix sort on sign-flipped keys. Each level splits on up to 11 bits right
-/// below the highest bit where the keys differ (small value ranges need few
-/// levels), scatters into scratch memory, and sorts each bucket while it is hot
-/// in cache: small buckets with the std pattern-defeating sort, large ones by
-/// recursing with the input as scratch.
+const FLIP: u64 = 1 << 63;
+/// Below this, the std pattern-defeating quicksort wins.
+const RADIX_MIN: usize = 1 << 17;
+/// Minimum elements per thread.
+const PAR_MIN: usize = 1 << 16;
+/// Buckets up to this size are sorted in cache with the std sort.
+const BUCKET_SORT: usize = 4096;
+/// Scratch kept between calls (elements): fresh pages cost a fault each.
+const SCRATCH_KEEP: usize = 32 << 20;
+
+thread_local! {
+    static SCRATCH: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[derive(Clone, Copy)]
+struct Ptr(*mut u64);
+unsafe impl Send for Ptr {}
+unsafe impl Sync for Ptr {}
+
+fn threads_for(n: usize) -> usize {
+    let hw = std::thread::available_parallelism()
+        .map(|x| x.get())
+        .unwrap_or(1);
+    hw.min(n / PAR_MIN).max(1)
+}
+
+/// Parallel MSD radix sort. One fused parallel pass finds the key range and how
+/// presorted the input is: sorted or reversed input returns in O(n), input with
+/// few runs goes to the std run-merging sort. Otherwise each level splits on up
+/// to 11 bits of the offset from the minimum key (narrow ranges finish in one
+/// level), histograms and scatters in parallel chunks, then sorts each bucket
+/// while it is hot in cache, buckets spread over scoped threads.
+/// Small inputs use the std pattern-defeating quicksort.
 #[inline(always)]
 fn sort_impl(v: &mut [i64]) {
     let n = v.len();
-    if n <= SMALL_SORT {
+    if n < RADIX_MIN {
         v.sort_unstable();
         return;
     }
-    const FLIP: u64 = 1 << 63;
-    // SAFETY: i64 and u64 have the same size and alignment
+    // SAFETY: i64 and u64 have the same layout; keys are compared with the sign bit flipped
     let keys: &mut [u64] = unsafe { std::slice::from_raw_parts_mut(v.as_mut_ptr().cast(), n) };
-    for k in keys.iter_mut() {
-        *k ^= FLIP;
+    let st = scan(keys, FLIP);
+    if st.down == 0 {
+        return;
     }
-    let mut tmp: Vec<u64> = vec![0; n];
-    msd(keys, &mut tmp);
-    for k in keys.iter_mut() {
-        *k ^= FLIP;
+    if st.up == 0 {
+        v.reverse();
+        return;
+    }
+    if st.down < n / 256 {
+        v.sort(); // few runs: the run-merging sort is near linear
+        return;
+    }
+    let mut tmp = SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
+    if tmp.len() < n {
+        tmp = vec![0u64; n];
+    }
+    sort_keys(keys, &mut tmp[..n], FLIP, (st.lo, st.hi));
+    if tmp.len() <= SCRATCH_KEEP {
+        SCRATCH.with(|s| *s.borrow_mut() = tmp);
     }
 }
 
-const SMALL_SORT: usize = 256;
-const BUCKET_SORT: usize = 4096;
+#[derive(Clone, Copy)]
+struct Scan {
+    lo: u64,
+    hi: u64,
+    down: usize,
+    up: usize,
+    first: u64,
+    last: u64,
+}
 
-/// Sort `keys` in place; `tmp` (same length) is scratch.
-fn msd(keys: &mut [u64], tmp: &mut [u64]) {
-    let n = keys.len();
-    let (mut lo, mut hi) = (u64::MAX, 0u64);
-    for &k in keys.iter() {
+fn scan_chunk(c: &[u64], f: u64) -> Scan {
+    let (mut lo, mut hi, mut down, mut up) = (u64::MAX, 0u64, 0usize, 0usize);
+    let mut prev = c[0] ^ f;
+    for &k in c {
+        let k = k ^ f;
         lo = lo.min(k);
         hi = hi.max(k);
+        down += (prev > k) as usize;
+        up += (prev < k) as usize;
+        prev = k;
     }
+    Scan {
+        lo,
+        hi,
+        down,
+        up,
+        first: c[0] ^ f,
+        last: prev,
+    }
+}
+
+/// Key range and the number of descents and ascents, in parallel chunks.
+fn scan(keys: &[u64], f: u64) -> Scan {
+    let p = threads_for(keys.len());
+    if p == 1 {
+        return scan_chunk(keys, f);
+    }
+    let chunk = keys.len().div_ceil(p);
+    let parts: Vec<Scan> = std::thread::scope(|s| {
+        let hs: Vec<_> = keys
+            .chunks(chunk)
+            .map(|c| s.spawn(move || scan_chunk(c, f)))
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut t = parts[0];
+    for x in &parts[1..] {
+        t.down += x.down + (t.last > x.first) as usize;
+        t.up += x.up + (t.last < x.first) as usize;
+        t.lo = t.lo.min(x.lo);
+        t.hi = t.hi.max(x.hi);
+        t.last = x.last;
+    }
+    t
+}
+
+fn hist(c: &[u64], nb: usize, digit: impl Fn(u64) -> usize) -> Vec<usize> {
+    let mut h = vec![0usize; nb];
+    for &k in c {
+        h[digit(k)] += 1;
+    }
+    h
+}
+
+/// Sort `keys` by `k ^ f` (keys within [lo, hi]); `tmp` is scratch of the same length.
+/// On return `keys` holds the sorted keys in their original encoding.
+fn sort_keys(keys: &mut [u64], tmp: &mut [u64], f: u64, (lo, hi): (u64, u64)) {
+    let n = keys.len();
     if lo == hi {
         return;
     }
-    let width = 64 - (lo ^ hi).leading_zeros();
-    let bits = if n >= 1 << 16 { 11 } else { 8 }.min(width);
+    let p = threads_for(n);
+    let chunk = n.div_ceil(p);
+    // split on the top bits of the offset from the minimum: narrow ranges take one level
+    let width = 64 - (hi - lo).leading_zeros();
+    let bits = (if n >= 1 << 16 { 11 } else { 8 }).min(width);
     let shift = width - bits;
-    let mask = (1u64 << bits) - 1;
-    let buckets = 1usize << bits;
-    let mut count = vec![0usize; buckets];
-    for &k in keys.iter() {
-        count[((k >> shift) & mask) as usize] += 1;
+    let nb = 1usize << bits;
+    let digit = move |k: u64| (((k ^ f) - lo) >> shift) as usize;
+    let hists: Vec<Vec<usize>> = if p == 1 {
+        vec![hist(keys, nb, digit)]
+    } else {
+        std::thread::scope(|s| {
+            let hs: Vec<_> = keys
+                .chunks(chunk)
+                .map(|c| s.spawn(move || hist(c, nb, digit)))
+                .collect();
+            hs.into_iter().map(|h| h.join().unwrap()).collect()
+        })
+    };
+    let mut start = vec![0usize; nb + 1];
+    for d in 0..nb {
+        start[d + 1] = start[d] + hists.iter().map(|h| h[d]).sum::<usize>();
     }
-    let mut off = vec![0usize; buckets];
-    let mut s = 0;
-    for d in 0..buckets {
-        off[d] = s;
-        s += count[d];
-    }
-    for &k in keys.iter() {
-        let d = ((k >> shift) & mask) as usize;
-        // SAFETY: off[d] < n: the offsets partition 0..n by the histogram
-        unsafe {
-            let o = off.get_unchecked_mut(d);
-            *tmp.get_unchecked_mut(*o) = k;
-            *o += 1;
+    let mut offs: Vec<Vec<usize>> = Vec::with_capacity(hists.len());
+    let mut run = start[..nb].to_vec();
+    for h in &hists {
+        offs.push(run.clone());
+        for d in 0..nb {
+            run[d] += h[d];
         }
     }
-    let mut a = 0;
-    for &c in count.iter() {
-        let b = a + c;
-        let (src, dst) = (&mut tmp[a..b], &mut keys[a..b]);
-        if c > 1 && shift > 0 {
-            if c <= BUCKET_SORT {
-                src.sort_unstable();
-            } else {
-                msd(src, dst);
+    // scatter, normalizing keys to k ^ f (plain unsigned order) in tmp
+    let out = Ptr(tmp.as_mut_ptr());
+    let scatter = move |c: &[u64], mut off: Vec<usize>| {
+        let out = out;
+        for &k in c {
+            let d = digit(k);
+            // SAFETY: chunks write disjoint ranges partitioned by the histograms
+            unsafe {
+                let o = off.get_unchecked_mut(d);
+                *out.0.add(*o) = k ^ f;
+                *o += 1;
             }
         }
-        dst.copy_from_slice(src);
-        a = b;
+    };
+    if p == 1 {
+        scatter(keys, offs.pop().unwrap());
+    } else {
+        std::thread::scope(|s| {
+            for (c, o) in keys.chunks(chunk).zip(offs) {
+                s.spawn(move || scatter(c, o));
+            }
+        });
+    }
+    // sort each bucket while it is hot in cache, then write it back re-encoded
+    let done = shift == 0;
+    let finish = move |t: &mut [u64], k: &mut [u64]| {
+        if t.len() > 1 && !done {
+            if t.len() <= BUCKET_SORT {
+                t.sort_unstable();
+            } else {
+                let (mut a, mut b) = (u64::MAX, 0);
+                for &x in t.iter() {
+                    a = a.min(x);
+                    b = b.max(x);
+                }
+                sort_keys(t, k, 0, (a, b));
+            }
+        }
+        for (o, x) in k.iter_mut().zip(t.iter()) {
+            *o = x ^ f;
+        }
+    };
+    let bucket = |d: usize| start[d]..start[d + 1];
+    if p == 1 {
+        for d in 0..nb {
+            finish(&mut tmp[bucket(d)], &mut keys[bucket(d)]);
+        }
+        return;
+    }
+    // buckets too big for one thread get the parallel path after the others
+    let big = |d: usize| bucket(d).len() > n / (2 * p) && bucket(d).len() >= 2 * PAR_MIN;
+    let mut groups: Vec<(usize, usize)> = Vec::new();
+    let target = n.div_ceil(p);
+    let (mut g0, mut acc) = (0, 0);
+    for d in 0..nb {
+        if big(d) {
+            if g0 < d {
+                groups.push((g0, d));
+            }
+            g0 = d + 1;
+            acc = 0;
+            continue;
+        }
+        acc += bucket(d).len();
+        if acc >= target {
+            groups.push((g0, d + 1));
+            g0 = d + 1;
+            acc = 0;
+        }
+    }
+    if g0 < nb {
+        groups.push((g0, nb));
+    }
+    let (tp, kp) = (Ptr(tmp.as_mut_ptr()), Ptr(keys.as_mut_ptr()));
+    std::thread::scope(|s| {
+        for &(a, b) in &groups {
+            let start = &start;
+            s.spawn(move || {
+                let (tp, kp) = (tp, kp);
+                for d in a..b {
+                    let (x, y) = (start[d], start[d + 1]);
+                    // SAFETY: bucket ranges are disjoint across groups
+                    let (t, k) = unsafe {
+                        (
+                            std::slice::from_raw_parts_mut(tp.0.add(x), y - x),
+                            std::slice::from_raw_parts_mut(kp.0.add(x), y - x),
+                        )
+                    };
+                    finish(t, k);
+                }
+            });
+        }
+    });
+    for d in (0..nb).filter(|&d| big(d)) {
+        finish(&mut tmp[bucket(d)], &mut keys[bucket(d)]);
     }
 }
 
@@ -664,4 +849,61 @@ pub fn call_find(v: &Variant, h: &[u8], n: &[u8]) -> i64 {
 }
 pub fn call_edit(v: &Variant, a: &[u8], b: &[u8]) -> i64 {
     (v.edit_distance)(a.as_ptr(), a.len() as i64, b.as_ptr(), b.len() as i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The fuzzer's sizes stay below the radix path; cover it at sizes that take
+    /// the parallel levels, recursion and the presortedness shortcuts.
+    #[test]
+    fn sort_large_matches_std() {
+        let mut s = 0x9e37_79b9_7f4a_7c15u64;
+        let mut rnd = move || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        for n in [RADIX_MIN, 300_000, 1_000_003] {
+            let cases: Vec<(&str, Vec<i64>)> = vec![
+                ("random", (0..n).map(|_| rnd() as i64).collect()),
+                (
+                    "small range",
+                    (0..n).map(|_| (rnd() % 1000) as i64 - 500).collect(),
+                ),
+                (
+                    "dup",
+                    (0..n)
+                        .map(|_| [i64::MIN, -7, 0, 3, i64::MAX][(rnd() % 5) as usize])
+                        .collect(),
+                ),
+                (
+                    "skewed",
+                    (0..n)
+                        .map(|_| {
+                            (rnd() >> (rnd() % 64)) as i64 * if rnd() & 1 == 0 { -1 } else { 1 }
+                        })
+                        .collect(),
+                ),
+                ("sorted", (0..n as i64).collect()),
+                ("reversed", (0..n as i64).rev().collect()),
+                (
+                    "nearly sorted",
+                    (0..n as i64)
+                        .map(|i| if i % 1000 == 0 { -i } else { i })
+                        .collect(),
+                ),
+                ("equal", vec![42; n]),
+            ];
+            for (name, x) in cases {
+                let mut want = x.clone();
+                want.sort_unstable();
+                let mut got = x;
+                sort_impl(&mut got);
+                assert!(got == want, "{name} n={n}");
+            }
+        }
+    }
 }

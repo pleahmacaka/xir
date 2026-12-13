@@ -90,6 +90,8 @@ One intent-level function per task, fixed semantics, variant picked at compile t
 | `find(hay, needle) -> i64` | first index or -1 | every window compared |
 | `edit_distance(a, b) -> i64` | Levenshtein distance | Wagner-Fischer |
 
+`sort` is a parallel MSD radix sort (scoped worker threads inside the call, std sort under 128K elements, O(n) exit for sorted or reversed input).
+
 `xir lib fuzz` compares every variant with its oracle. `xir lib bench --record` writes `perf/<triple>.<cpu>.tsv`; `--gate` fails on an oracle mismatch or a slowdown over 15% against that record.
 
 ## Runtime
