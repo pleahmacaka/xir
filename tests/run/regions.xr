@@ -1,0 +1,56 @@
+// flags: --test-seed 1
+// expect: 0 10 20 30 40
+// expect: squares 0 1 4 9 16
+// expect: err 7 ok 12
+// expect: lib 1 2 3 5 8 sum 19 count 2 find 12 -1 edit 3
+fn squares(n: i64) -> buf[i64] {
+  let mut b = buf(n, 0)
+  let mut i = 0
+  while i < n {
+    b[i] = i * i
+    i += 1
+  }
+  ret b
+}
+
+fn pick(x: buf[i64], y: buf[i64], first: bool) -> buf[i64] {
+  if first { ret x }
+  ret y
+}
+
+fn half(x: i64) -> res[i64] {
+  if x % 2 == 1 { ret fail(7) }
+  ret ok(x / 2)
+}
+
+fn quarter(x: i64) -> res[i64] {
+  let h = half(x)?
+  ret half(h)
+}
+
+fn main() {
+  // per-iteration allocations are freed every iteration; the outer buffer survives
+  let mut keep = buf(5, 0)
+  let mut i = 0
+  while i < 5 {
+    let tmp = buf(1, i * 10)
+    keep[i] = tmp[0]
+    i += 1
+  }
+  println(keep[0], " ", keep[1], " ", keep[2], " ", keep[3], " ", keep[4])
+  // return regions come from the caller; aliasing returns pass through
+  let s = pick(squares(5), keep, true)
+  println("squares ", s[0], " ", s[1], " ", s[2], " ", s[3], " ", s[4])
+  let bad = quarter(6)
+  let good = quarter(48)
+  println("err ", err(bad), " ok ", val(good))
+  let mut v = buf(5, 0)
+  v[0] = 8
+  v[1] = 3
+  v[2] = 5
+  v[3] = 1
+  v[4] = 2
+  sort(v)
+  let text = "the quick brown fox"
+  println("lib ", v[0], " ", v[1], " ", v[2], " ", v[3], " ", v[4], " sum ", sum(v), " count ", count(text, 111u8), " find ", find(text, "own"), " ", find(text, "cat"), " edit ", edit_distance("kitten", "sitting"))
+}

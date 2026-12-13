@@ -6,25 +6,34 @@ pub struct Parser<'a> {
     toks: Vec<(Tok, Span)>,
     pos: usize,
     diags: &'a mut Diags,
+    next_site: SiteId,
+    next_loop: LoopId,
 }
 
-/// Parse errors abort the current item; the parser resyncs at the next `fn`/`ext`.
+/// Parse errors abort the current item; the parser resyncs at the next item.
 struct Bail;
 type PResult<T> = Result<T, Bail>;
 
 pub fn parse(toks: Vec<(Tok, Span)>, diags: &mut Diags) -> Module {
-    let mut p = Parser { toks, pos: 0, diags };
+    let mut p = Parser { toks, pos: 0, diags, next_site: 0, next_loop: 0 };
     let mut m = Module::default();
     loop {
         while p.eat(&Tok::Semi) {}
         match p.peek() {
             Tok::Eof => break,
-            Tok::Fn | Tok::Ext => match p.item() {
+            Tok::Use => {
+                let span = p.bump().1;
+                match p.ident() {
+                    Ok((name, _)) => m.uses.push((name, span)),
+                    Err(Bail) => p.resync(),
+                }
+            }
+            Tok::Fn | Tok::Ext | Tok::Sync => match p.item() {
                 Ok(f) => m.funcs.push(f),
                 Err(Bail) => p.resync(),
             },
             t => {
-                let msg = format!("expected `fn` or `ext fn`, found {}", t.describe());
+                let msg = format!("expected `fn`, `sync fn`, `ext fn` or `use`, found {}", t.describe());
                 p.diags.err(p.span(), "E0105", msg);
                 p.resync();
             }
@@ -65,9 +74,8 @@ impl Parser<'_> {
         }
     }
     fn resync(&mut self) {
-        // skip at least one token, then stop at the next item start
         self.bump();
-        while !matches!(self.peek(), Tok::Fn | Tok::Ext | Tok::Eof) {
+        while !matches!(self.peek(), Tok::Fn | Tok::Ext | Tok::Sync | Tok::Use | Tok::Eof) {
             self.bump();
         }
     }
@@ -81,10 +89,15 @@ impl Parser<'_> {
             }
         }
     }
+    fn mk(&mut self, kind: ExprKind, span: Span) -> Expr {
+        self.next_site += 1;
+        Expr { kind, span, site: self.next_site, ty: Ty::Err }
+    }
 
     fn item(&mut self) -> PResult<Func> {
         let span = self.span();
         let is_ext = self.eat(&Tok::Ext);
+        let sync_decl = !is_ext && self.eat(&Tok::Sync);
         self.expect(Tok::Fn)?;
         let (name, _) = self.ident()?;
         self.expect(Tok::LParen)?;
@@ -101,11 +114,22 @@ impl Parser<'_> {
         self.expect(Tok::RParen)?;
         let ret = if self.eat(&Tok::Arrow) { self.ty()? } else { Ty::Unit };
         let body = if is_ext { None } else { Some(self.block()?) };
-        Ok(Func { name, params, ret, body, span })
+        Ok(Func { name, params, ret, body, sync_decl, span })
     }
 
     fn ty(&mut self) -> PResult<Ty> {
         match self.peek().clone() {
+            Tok::Ident(s) if matches!(s.as_str(), "buf" | "res" | "task") => {
+                self.bump();
+                self.expect(Tok::LBracket)?;
+                let inner = Box::new(self.ty()?);
+                self.expect(Tok::RBracket)?;
+                Ok(match s.as_str() {
+                    "buf" => Ty::Buf(inner),
+                    "res" => Ty::Res(inner),
+                    _ => Ty::Task(inner),
+                })
+            }
             Tok::Ident(s) => match Ty::from_name(&s) {
                 Some(t) => {
                     self.bump();
@@ -191,8 +215,10 @@ impl Parser<'_> {
             Tok::While => {
                 self.bump();
                 let cond = self.expr()?;
+                self.next_loop += 1;
+                let id = self.next_loop;
                 let body = self.block()?;
-                StmtKind::While { cond, body }
+                StmtKind::While { id, cond, body }
             }
             Tok::Break => {
                 self.bump();
@@ -222,7 +248,10 @@ impl Parser<'_> {
                 let rhs = self.expr()?;
                 let value = match op {
                     None => rhs,
-                    Some(op) => Expr::new(ExprKind::Binary(op, Box::new(e.clone()), Box::new(rhs)), op_span),
+                    Some(op) => {
+                        let lhs = e.clone();
+                        self.mk(ExprKind::Binary(op, Box::new(lhs), Box::new(rhs)), op_span)
+                    }
                 };
                 StmtKind::Assign { target: e, value }
             }
@@ -275,14 +304,14 @@ impl Parser<'_> {
             }
             let span = self.bump().1;
             let rhs = self.binary(prec)?;
-            // comparisons do not chain: `a < b < c` is an error
             if op.is_cmp()
-                && let Some((op2, 3)) = Self::binop(self.peek()) {
-                    let msg = format!("comparison `{}` cannot be chained; use `&&`", op2.sym());
-                    self.diags.err(self.span(), "E0101", msg);
-                    return Err(Bail);
-                }
-            lhs = Expr::new(ExprKind::Binary(op, Box::new(lhs), Box::new(rhs)), span);
+                && let Some((op2, 3)) = Self::binop(self.peek())
+            {
+                let msg = format!("comparison `{}` cannot be chained; use `&&`", op2.sym());
+                self.diags.err(self.span(), "E0101", msg);
+                return Err(Bail);
+            }
+            lhs = self.mk(ExprKind::Binary(op, Box::new(lhs), Box::new(rhs)), span);
         }
         Ok(lhs)
     }
@@ -292,7 +321,7 @@ impl Parser<'_> {
         while self.peek() == &Tok::As {
             let span = self.bump().1;
             let ty = self.ty()?;
-            e = Expr::new(ExprKind::Cast(Box::new(e), ty), span);
+            e = self.mk(ExprKind::Cast(Box::new(e), ty), span);
         }
         Ok(e)
     }
@@ -302,20 +331,20 @@ impl Parser<'_> {
         let op = match self.peek() {
             Tok::Minus => UnOp::Neg,
             Tok::Bang => UnOp::Not,
+            Tok::Spawn => {
+                self.bump();
+                let call = self.postfix()?;
+                if !matches!(call.kind, ExprKind::Call(..)) {
+                    self.diags.err(call.span, "E0102", "`spawn` needs a function call");
+                    return Err(Bail);
+                }
+                return Ok(self.mk(ExprKind::Spawn(Box::new(call)), span));
+            }
             _ => return self.postfix(),
         };
         self.bump();
         let inner = self.unary()?;
-        // fold `-literal` so i64::MIN and friends are writable
-        if op == UnOp::Neg {
-            match inner.kind {
-                ExprKind::Int(..) | ExprKind::Float(..) => {
-                    return Ok(Expr::new(ExprKind::Unary(UnOp::Neg, Box::new(inner)), span));
-                }
-                _ => {}
-            }
-        }
-        Ok(Expr::new(ExprKind::Unary(op, Box::new(inner)), span))
+        Ok(self.mk(ExprKind::Unary(op, Box::new(inner)), span))
     }
 
     fn postfix(&mut self) -> PResult<Expr> {
@@ -326,11 +355,28 @@ impl Parser<'_> {
                     let span = self.bump().1;
                     let idx = self.expr()?;
                     self.expect(Tok::RBracket)?;
-                    e = Expr::new(ExprKind::Index(Box::new(e), Box::new(idx)), span);
+                    e = self.mk(ExprKind::Index(Box::new(e), Box::new(idx)), span);
+                }
+                Tok::Question => {
+                    let span = self.bump().1;
+                    e = self.mk(ExprKind::Try(Box::new(e)), span);
                 }
                 _ => return Ok(e),
             }
         }
+    }
+
+    fn args(&mut self) -> PResult<Vec<Expr>> {
+        self.expect(Tok::LParen)?;
+        let mut args = Vec::new();
+        while self.peek() != &Tok::RParen {
+            args.push(self.expr()?);
+            if !self.eat(&Tok::Comma) {
+                break;
+            }
+        }
+        self.expect(Tok::RParen)?;
+        Ok(args)
     }
 
     fn primary(&mut self) -> PResult<Expr> {
@@ -344,6 +390,10 @@ impl Parser<'_> {
                 self.bump();
                 ExprKind::Float(v, t)
             }
+            Tok::Str(s) => {
+                self.bump();
+                ExprKind::Str(s)
+            }
             Tok::True => {
                 self.bump();
                 ExprKind::Bool(true)
@@ -354,19 +404,14 @@ impl Parser<'_> {
             }
             Tok::Ident(name) => {
                 self.bump();
-                if self.peek() == &Tok::LParen {
-                    self.bump();
-                    let mut args = Vec::new();
-                    while self.peek() != &Tok::RParen {
-                        args.push(self.expr()?);
-                        if !self.eat(&Tok::Comma) {
-                            break;
-                        }
+                match self.peek() {
+                    Tok::LParen => ExprKind::Call(Callee::Named(name), self.args()?),
+                    Tok::Dot => {
+                        self.bump();
+                        let (f, _) = self.ident()?;
+                        ExprKind::Call(Callee::Module(name, f), self.args()?)
                     }
-                    self.expect(Tok::RParen)?;
-                    ExprKind::Call(name, args)
-                } else {
-                    ExprKind::Var(name, 0)
+                    _ => ExprKind::Var(name, 0),
                 }
             }
             Tok::LParen => {
@@ -400,6 +445,6 @@ impl Parser<'_> {
                 return Err(Bail);
             }
         };
-        Ok(Expr::new(kind, span))
+        Ok(self.mk(kind, span))
     }
 }

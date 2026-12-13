@@ -1,6 +1,6 @@
 use crate::diag::Span;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct IntTy {
     pub signed: bool,
     pub bits: u32,
@@ -15,7 +15,7 @@ impl IntTy {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Ty {
     Int(IntTy),
     F32,
@@ -23,11 +23,21 @@ pub enum Ty {
     Bool,
     Unit,
     Array(Box<Ty>, u64),
+    /// Immutable byte string (literals). {ptr, len}.
+    Str,
+    /// Region-allocated buffer of scalars. {ptr, len}.
+    Buf(Box<Ty>),
+    /// Error as value: {value, err code}. err == 0 means ok.
+    Res(Box<Ty>),
+    /// Handle of a child task in the current scope.
+    Task(Box<Ty>),
     /// Poison type after an error; suppresses cascading diagnostics.
     Err,
 }
 
 pub const I64: Ty = Ty::Int(IntTy { signed: true, bits: 64 });
+pub const I32: Ty = Ty::Int(IntTy { signed: true, bits: 32 });
+pub const U8: Ty = Ty::Int(IntTy { signed: false, bits: 8 });
 
 impl Ty {
     pub fn from_name(s: &str) -> Option<Ty> {
@@ -44,6 +54,7 @@ impl Ty {
             "f32" => Some(Ty::F32),
             "f64" => Some(Ty::F64),
             "bool" => Some(Ty::Bool),
+            "str" => Some(Ty::Str),
             _ => None,
         }
     }
@@ -52,6 +63,35 @@ impl Ty {
     }
     pub fn is_err(&self) -> bool {
         matches!(self, Ty::Err)
+    }
+    pub fn is_scalar(&self) -> bool {
+        matches!(self, Ty::Int(_) | Ty::F32 | Ty::F64 | Ty::Bool)
+    }
+    /// Plain data: scalars and arrays of plain data. Allowed as buffer and array elements.
+    pub fn is_plain(&self) -> bool {
+        match self {
+            Ty::Array(e, _) => e.is_plain(),
+            t => t.is_scalar(),
+        }
+    }
+    /// Does a value of this type refer to region memory?
+    pub fn carries_region(&self) -> bool {
+        match self {
+            Ty::Buf(_) => true,
+            Ty::Res(t) | Ty::Task(t) => t.carries_region(),
+            _ => false,
+        }
+    }
+    pub fn has_task(&self) -> bool {
+        match self {
+            Ty::Task(_) => true,
+            Ty::Res(t) | Ty::Array(t, _) | Ty::Buf(t) => t.has_task(),
+            _ => false,
+        }
+    }
+    /// Byte view: `str` or `buf[u8]`.
+    pub fn is_bytes(&self) -> bool {
+        matches!(self, Ty::Str) || matches!(self, Ty::Buf(e) if **e == U8)
     }
 }
 
@@ -64,6 +104,10 @@ impl std::fmt::Display for Ty {
             Ty::Bool => write!(f, "bool"),
             Ty::Unit => write!(f, "()"),
             Ty::Array(e, n) => write!(f, "[{e}; {n}]"),
+            Ty::Str => write!(f, "str"),
+            Ty::Buf(e) => write!(f, "buf[{e}]"),
+            Ty::Res(e) => write!(f, "res[{e}]"),
+            Ty::Task(e) => write!(f, "task[{e}]"),
             Ty::Err => write!(f, "{{error}}"),
         }
     }
@@ -100,35 +144,46 @@ pub enum UnOp {
 
 /// Variable identity assigned by the checker; codegen maps it to a stack slot.
 pub type VarId = u32;
+/// Expression identity (unique per module); region placement is keyed by it.
+pub type SiteId = u32;
+/// Loop identity within a function.
+pub type LoopId = u32;
+
+#[derive(Clone, Debug)]
+pub enum Callee {
+    /// `f(...)` resolved by the checker to a user function, builtin or `ext fn`.
+    Named(String),
+    /// `module.f(...)`, called through the module's replaceable slot table.
+    Module(String, String),
+}
 
 #[derive(Clone, Debug)]
 pub enum ExprKind {
-    /// Integer literal with optional suffix type.
     Int(u128, Option<Ty>),
     Float(f64, Option<Ty>),
     Bool(bool),
+    Str(Vec<u8>),
     Var(String, VarId),
     Unary(UnOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
     Cast(Box<Expr>, Ty),
-    Call(String, Vec<Expr>),
+    Call(Callee, Vec<Expr>),
     Index(Box<Expr>, Box<Expr>),
     ArrayLit(Vec<Expr>),
     ArrayRepeat(Box<Expr>, u64),
+    /// `e?`: unwrap a res, or return its error from the current function.
+    Try(Box<Expr>),
+    /// `spawn f(args)`: start a child task in the current scope.
+    Spawn(Box<Expr>),
 }
 
 #[derive(Clone, Debug)]
 pub struct Expr {
     pub kind: ExprKind,
     pub span: Span,
+    pub site: SiteId,
     /// Filled in by the checker.
     pub ty: Ty,
-}
-
-impl Expr {
-    pub fn new(kind: ExprKind, span: Span) -> Self {
-        Expr { kind, span, ty: Ty::Err }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -136,7 +191,7 @@ pub enum StmtKind {
     Let { name: String, id: VarId, mutable: bool, ty: Option<Ty>, init: Expr },
     Assign { target: Expr, value: Expr },
     If { cond: Expr, then: Block, els: Option<Block> },
-    While { cond: Expr, body: Block },
+    While { id: LoopId, cond: Expr, body: Block },
     Break,
     Continue,
     Ret(Option<Expr>),
@@ -170,10 +225,13 @@ pub struct Func {
     pub ret: Ty,
     /// None for `ext fn` (C ABI import).
     pub body: Option<Block>,
+    /// Declared `sync fn`: asserted never to suspend.
+    pub sync_decl: bool,
     pub span: Span,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Module {
+    pub uses: Vec<(String, Span)>,
     pub funcs: Vec<Func>,
 }

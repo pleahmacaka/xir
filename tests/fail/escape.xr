@@ -1,0 +1,27 @@
+// expect: escape.xr:9:13 E0601 value allocated in this loop escapes the iteration via `out` (declared at 6:3); allocate it before the loop and fill it with copy(dst, src)
+// expect: escape.xr:18:13 E0601 value allocated in this loop escapes the iteration via the return value; allocate it before the loop and fill it with copy(dst, src)
+fn mk(n: i64) -> buf[i64] { ret buf(n, 1) }
+
+fn keep() -> buf[i64] {
+  let mut out = buf(1, 0)
+  let mut i = 0
+  while i < 3 {
+    let t = buf(4, i)
+    out = t
+    i += 1
+  }
+  ret out
+}
+
+fn first() -> buf[i64] {
+  while true {
+    let b = mk(3)
+    ret b
+  }
+  ret buf(1, 0)
+}
+
+fn main() {
+  keep()
+  first()
+}

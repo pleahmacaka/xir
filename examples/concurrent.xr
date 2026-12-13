@@ -1,0 +1,27 @@
+// Concurrent jobs in one scope. `main` joins every child before it returns.
+fn job(id: i64, ms: i64) -> i64 {
+  sleep_ms(ms)
+  println("job ", id, " done after ", ms, "ms")
+  ret id * 10
+}
+
+fn squares(n: i64) -> buf[i64] {
+  let mut b = buf(n, 0)
+  let mut i = 0
+  while i < n {
+    b[i] = (n - i) * (n - i)
+    i += 1
+  }
+  ret b
+}
+
+fn main() -> i32 {
+  let a = spawn job(1, 30)
+  let b = spawn job(2, 10)
+  let c = spawn job(3, 20)
+  println("sum ", wait(a) + wait(b) + wait(c))
+  let v = squares(5)
+  sort(v)
+  println("sorted ", v[0], " ", v[4], " total ", sum(v))
+  ret 0
+}

@@ -40,26 +40,13 @@ fn parts(triple: &str) -> Parts<'_> {
     Parts { arch, os: it.next().unwrap_or(""), env: it.next().unwrap_or("") }
 }
 
-/// Features that a baseline CPU level requires on the destination.
-fn baseline_requires(arch: Arch, cpu: &str) -> Option<&'static [&'static str]> {
-    const V2: &[&str] = &["cx16", "sahf", "popcnt", "sse3", "sse4.1", "sse4.2", "ssse3"];
-    const V3: &[&str] = &[
-        "cx16", "sahf", "popcnt", "sse3", "sse4.1", "sse4.2", "ssse3",
-        "avx", "avx2", "bmi", "bmi2", "f16c", "fma", "lzcnt", "movbe", "xsave",
-    ];
-    const V4: &[&str] = &[
-        "cx16", "sahf", "popcnt", "sse3", "sse4.1", "sse4.2", "ssse3",
-        "avx", "avx2", "bmi", "bmi2", "f16c", "fma", "lzcnt", "movbe", "xsave",
-        "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl",
-    ];
-    match (arch, cpu) {
-        (Arch::X86_64, "x86-64" | "generic") => Some(&[]),
-        (Arch::X86_64, "x86-64-v2") => Some(V2),
-        (Arch::X86_64, "x86-64-v3") => Some(V3),
-        (Arch::X86_64, "x86-64-v4") => Some(V4),
-        (Arch::Aarch64, "generic") => Some(&[]),
-        _ => None,
-    }
+/// Features the named CPU implies, from clang's tables (scripts/gen-cpus.sh).
+pub fn implied(arch: Arch, cpu: &str) -> Option<&'static [&'static str]> {
+    let table = match arch {
+        Arch::X86_64 => cpus::X86_64_IMPLIED,
+        Arch::Aarch64 => cpus::AARCH64_IMPLIED,
+    };
+    table.iter().find(|(c, _)| *c == cpu).map(|(_, f)| *f)
 }
 
 impl Target {
@@ -124,35 +111,37 @@ impl Target {
         Ok(())
     }
 
-    fn enabled(&self) -> impl Iterator<Item = &str> {
-        self.features.split(',').filter_map(|f| f.strip_prefix('+'))
+    /// Every feature this target can use: implied by the CPU, plus `+f`, minus `-f`.
+    pub fn effective(&self) -> Vec<String> {
+        let mut set: Vec<String> = implied(self.arch(), &self.cpu).unwrap_or(&[]).iter().map(|s| s.to_string()).collect();
+        for f in self.features.split(',').filter(|f| !f.is_empty()) {
+            if let Some(n) = f.strip_prefix('+') {
+                if !set.iter().any(|x| x == n) {
+                    set.push(n.to_string());
+                }
+            } else if let Some(n) = f.strip_prefix('-') {
+                set.retain(|x| x != n);
+            }
+        }
+        set
+    }
+
+    pub fn has(&self, feature: &str) -> bool {
+        self.effective().iter().any(|f| f == feature)
     }
 
     /// Can an artifact built for `self` run on `dest`?
+    /// Every feature the artifact may use must be available on the destination.
     pub fn check_runs_on(&self, dest: &Target) -> Result<(), String> {
         let (a, d) = (parts(&self.triple), parts(&dest.triple));
         if (a.arch, a.os, a.env) != (d.arch, d.os, d.env) {
             return Err(format!("artifact triple {} does not match destination {}", self.triple, dest.triple));
         }
-        let dest_has = |f: &str| dest.enabled().any(|x| x == f);
-        if self.cpu != dest.cpu {
-            match baseline_requires(self.arch(), &self.cpu) {
-                Some(req) => {
-                    let missing: Vec<&str> = req.iter().copied().filter(|f| !dest_has(f)).collect();
-                    if !missing.is_empty() {
-                        return Err(format!(
-                            "artifact cpu {} needs features the destination lacks: {}",
-                            self.cpu,
-                            missing.join(",")
-                        ));
-                    }
-                }
-                None => {
-                    return Err(format!("artifact cpu {} does not match destination cpu {}", self.cpu, dest.cpu));
-                }
-            }
+        if self.cpu != dest.cpu && implied(self.arch(), &self.cpu).is_none() {
+            return Err(format!("artifact cpu {} does not match destination cpu {}", self.cpu, dest.cpu));
         }
-        let missing: Vec<&str> = self.enabled().filter(|f| !dest_has(f)).collect();
+        let have = dest.effective();
+        let missing: Vec<String> = self.effective().into_iter().filter(|f| !have.contains(f)).collect();
         if !missing.is_empty() {
             return Err(format!("artifact needs features the destination lacks: {}", missing.join(",")));
         }

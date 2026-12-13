@@ -9,11 +9,12 @@ pub enum Tok {
     Ident(String),
     Int(u128, Option<Ty>),
     Float(f64, Option<Ty>),
+    Str(Vec<u8>),
     // keywords
-    Fn, Ext, Let, Mut, Ret, If, Else, While, Break, Continue, True, False, As,
+    Fn, Ext, Let, Mut, Ret, If, Else, While, Break, Continue, True, False, As, Sync, Spawn, Use,
     // punctuation
     LParen, RParen, LBrace, RBrace, LBracket, RBracket,
-    Comma, Colon, Semi, Arrow,
+    Comma, Colon, Semi, Arrow, Dot, Question,
     Assign, PlusEq, MinusEq, StarEq, SlashEq, PercentEq,
     EqEq, Ne, Lt, Le, Gt, Ge,
     Plus, Minus, Star, Slash, Percent,
@@ -26,6 +27,7 @@ impl Tok {
         match self {
             Tok::Ident(s) => format!("identifier `{s}`"),
             Tok::Int(..) | Tok::Float(..) => "number".into(),
+            Tok::Str(_) => "string".into(),
             Tok::Semi => "end of statement".into(),
             Tok::Eof => "end of file".into(),
             t => format!("`{}`", t.text()),
@@ -36,9 +38,9 @@ impl Tok {
         match self {
             Fn => "fn", Ext => "ext", Let => "let", Mut => "mut", Ret => "ret", If => "if",
             Else => "else", While => "while", Break => "break", Continue => "continue",
-            True => "true", False => "false", As => "as",
+            True => "true", False => "false", As => "as", Sync => "sync", Spawn => "spawn", Use => "use",
             LParen => "(", RParen => ")", LBrace => "{", RBrace => "}", LBracket => "[", RBracket => "]",
-            Comma => ",", Colon => ":", Semi => ";", Arrow => "->",
+            Comma => ",", Colon => ":", Semi => ";", Arrow => "->", Dot => ".", Question => "?",
             Assign => "=", PlusEq => "+=", MinusEq => "-=", StarEq => "*=", SlashEq => "/=", PercentEq => "%=",
             EqEq => "==", Ne => "!=", Lt => "<", Le => "<=", Gt => ">", Ge => ">=",
             Plus => "+", Minus => "-", Star => "*", Slash => "/", Percent => "%",
@@ -49,7 +51,7 @@ impl Tok {
     fn ends_stmt(&self) -> bool {
         matches!(
             self,
-            Tok::Ident(_) | Tok::Int(..) | Tok::Float(..) | Tok::True | Tok::False
+            Tok::Ident(_) | Tok::Int(..) | Tok::Float(..) | Tok::Str(_) | Tok::Question | Tok::True | Tok::False
                 | Tok::RParen | Tok::RBracket | Tok::RBrace | Tok::Ret | Tok::Break | Tok::Continue
         )
     }
@@ -93,10 +95,51 @@ pub fn lex(src: &str, diags: &mut Diags) -> Vec<(Tok, Span)> {
                 "fn" => Tok::Fn, "ext" => Tok::Ext, "let" => Tok::Let, "mut" => Tok::Mut,
                 "ret" => Tok::Ret, "if" => Tok::If, "else" => Tok::Else, "while" => Tok::While,
                 "break" => Tok::Break, "continue" => Tok::Continue, "true" => Tok::True,
-                "false" => Tok::False, "as" => Tok::As,
+                "false" => Tok::False, "as" => Tok::As, "sync" => Tok::Sync, "spawn" => Tok::Spawn,
+                "use" => Tok::Use,
                 _ => Tok::Ident(w.to_string()),
             };
             out.push((t, span));
+            continue;
+        }
+        if c == b'"' {
+            let mut bytes = Vec::new();
+            i += 1;
+            let mut closed = false;
+            while i < b.len() && b[i] != b'\n' {
+                match b[i] {
+                    b'"' => {
+                        closed = true;
+                        i += 1;
+                        break;
+                    }
+                    b'\\' if i + 1 < b.len() => {
+                        let esc = b[i + 1];
+                        i += 2;
+                        match esc {
+                            b'n' => bytes.push(b'\n'),
+                            b't' => bytes.push(b'\t'),
+                            b'r' => bytes.push(b'\r'),
+                            b'0' => bytes.push(0),
+                            b'\\' => bytes.push(b'\\'),
+                            b'"' => bytes.push(b'"'),
+                            b'x' if i + 2 <= b.len() && u8::from_str_radix(&src[i..i + 2], 16).is_ok() => {
+                                bytes.push(u8::from_str_radix(&src[i..i + 2], 16).unwrap());
+                                i += 2;
+                            }
+                            _ => diags.err(span, "E0003", "invalid escape; use \\n \\t \\r \\0 \\\\ \\\" \\xHH"),
+                        }
+                    }
+                    ch => {
+                        bytes.push(ch);
+                        i += 1;
+                    }
+                }
+            }
+            if !closed {
+                diags.err(span, "E0003", "unterminated string literal");
+            }
+            out.push((Tok::Str(bytes), span));
             continue;
         }
         if c.is_ascii_digit() {
@@ -142,7 +185,7 @@ pub fn lex(src: &str, diags: &mut Diags) -> Vec<(Tok, Span)> {
             b';' => Tok::Semi, b'=' => Tok::Assign, b'<' => Tok::Lt, b'>' => Tok::Gt,
             b'+' => Tok::Plus, b'-' => Tok::Minus, b'*' => Tok::Star, b'/' => Tok::Slash,
             b'%' => Tok::Percent, b'&' => Tok::Amp, b'|' => Tok::Pipe, b'^' => Tok::Caret,
-            b'!' => Tok::Bang,
+            b'!' => Tok::Bang, b'.' => Tok::Dot, b'?' => Tok::Question,
             _ => {
                 let ch = src[i..].chars().next().unwrap();
                 diags.err(span, "E0001", format!("unexpected character `{ch}`"));

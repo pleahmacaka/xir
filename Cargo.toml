@@ -11,6 +11,8 @@ path = "src/main.rs"
 
 [dependencies]
 llvm-sys = { version = "180", features = ["prefer-dynamic"] }
+libc = "0.2"
+blake3 = "1"
 
 [profile.release]
 debug = 1

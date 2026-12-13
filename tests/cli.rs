@@ -31,13 +31,25 @@ fn expectations(path: &Path) -> Vec<String> {
         .collect()
 }
 
+fn flags(path: &Path) -> Vec<String> {
+    std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .filter_map(|l| l.strip_prefix("// flags: "))
+        .flat_map(|l| l.split_whitespace().map(str::to_string))
+        .collect()
+}
+
 #[test]
 fn run_programs_match_expected_stdout() {
     for e in std::fs::read_dir("tests/run").unwrap() {
         let p = e.unwrap().path();
-        let o = xir(&["run", p.to_str().unwrap(), "--target", "host"]);
+        let mut args = vec!["run".to_string(), p.to_str().unwrap().to_string(), "--target".into(), "host".into()];
+        args.extend(flags(&p));
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let o = xir(&args);
         assert!(o.status.success(), "{}: {}", p.display(), text(&o.stderr));
-        assert_eq!(text(&o.stdout), expectations(&p).join("\n"), "{}", p.display());
+        assert_eq!(text(&o.stdout).trim_end_matches('\n'), expectations(&p).join("\n"), "{}", p.display());
     }
 }
 
@@ -174,4 +186,203 @@ fn explain_gives_long_form() {
     let o = xir(&["--explain", "E0303"]);
     assert!(o.status.success());
     assert!(text(&o.stdout).starts_with("E0303 "));
+}
+
+// ---------- step 2: runtime model ----------
+
+const CONCURRENT: &str = r#"
+fn work(id: i64, ms: i64) -> i64 {
+  sleep_ms(ms)
+  ret id
+}
+
+fn main() {
+  let mut i = 0
+  let mut acc = 0
+  while i < 50 {
+    let a = spawn work(i, 3)
+    let b = spawn work(i + 1, 1)
+    acc += wait(a) + wait(b)
+    i += 1
+  }
+  println(acc)
+}
+"#;
+
+#[test]
+fn concurrent_program_runs_without_leaks() {
+    let f = write("conc.xr", CONCURRENT);
+    // the runtime's exit check fails the run (R0007) if any task, region or frame is alive
+    let o = xir(&["run", &f, "--target", "host"]);
+    assert!(o.status.success(), "{}", text(&o.stderr));
+    assert_eq!(text(&o.stdout), "2500\n");
+    assert!(!text(&o.stderr).contains("R0007"));
+}
+
+#[test]
+fn deterministic_mode_repeats_interleavings() {
+    let f = write(
+        "det.xr",
+        "fn w(id: i64) {\n  let mut i = 0\n  while i < 4 {\n    print(id)\n    yield_now()\n    i += 1\n  }\n}\nfn main() {\n  let a = spawn w(1)\n  let b = spawn w(2)\n  let c = spawn w(3)\n  sleep_ms(5000)\n  println(\" \", now_ns() / 1000000)\n}\n",
+    );
+    let run = |seed: &str| text(&xir(&["run", &f, "--target", "host", "--test-seed", seed]).stdout);
+    let a = run("4");
+    assert_eq!(a, run("4"), "same seed, same schedule");
+    // virtual time: the 5 s sleep takes no wall time and reads back exactly
+    assert!(a.ends_with(" 5000\n"), "{a}");
+    let distinct: std::collections::HashSet<String> = (1..8).map(|s| run(&s.to_string())).collect();
+    assert!(distinct.len() > 1, "seeds explore different interleavings");
+}
+
+#[test]
+fn io_is_sandboxed_to_the_allow_list() {
+    let dir = scratch("io");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("in.txt"), "a\nb\nc\n").unwrap();
+    let d = dir.to_str().unwrap();
+    let src = format!(
+        "fn lines(p: str) -> res[i64] {{\n  let data = read_file(p)?\n  ret ok(count(data, 10u8))\n}}\nfn main() {{\n  println(val(lines(\"{d}/in.txt\")))\n  println(err(lines(\"{d}/none.txt\")))\n  println(val(write_file(\"{d}/out.txt\", \"xyz\")))\n  println(err(lines(\"/etc/hostname\")))\n}}\n"
+    );
+    // a literal path outside the list is rejected at build time
+    let f = write("io0.xr", "fn main() {\n  let r = read_file(\"/etc/hostname\")\n}\n");
+    let o = xir(&["run", &f, "--target", "host", "--fs-allow", d]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(text(&o.stderr).contains("io0.xr:2:21 E0801 `/etc/hostname` is outside the fs allow-list"), "{}", text(&o.stderr));
+    // through a variable the build cannot see it: the runtime denies it with EACCES (13)
+    let f = write("io.xr", &src);
+    let o = xir(&["run", &f, "--target", "host", "--fs-allow", d]);
+    assert!(o.status.success(), "{}", text(&o.stderr));
+    assert_eq!(text(&o.stdout), "3\n2\n3\n13\n");
+    assert_eq!(std::fs::read_to_string(dir.join("out.txt")).unwrap(), "xyz");
+}
+
+#[test]
+fn async_traps_carry_the_task_stack() {
+    let f = write(
+        "atrap.xr",
+        "fn inner(n: i64) -> i64 {\n  sleep_ms(1)\n  ret 10 / n\n}\nfn outer(n: i64) -> i64 {\n  ret inner(n)\n}\nfn main() {\n  let t = spawn outer(0)\n  println(wait(t))\n}\n",
+    );
+    let o = xir(&["run", &f, "--target", "host"]);
+    assert_eq!(o.status.code(), Some(101));
+    let e = text(&o.stderr);
+    assert!(e.contains("atrap.xr:3:10 R0002 division by zero in inner | async: outer@"), "{e}");
+    assert!(e.contains("atrap.xr:6:7 <- outer spawned at main@"), "{e}");
+}
+
+#[test]
+fn module_is_replaced_at_a_spawn_boundary() {
+    let dir = scratch("hot");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("worker.xr"), "fn step(i: i64) -> i64 {\n  ret i\n}\n").unwrap();
+    let app = dir.join("app.xr");
+    std::fs::write(
+        &app,
+        "use worker\nfn job(i: i64) -> i64 {\n  ret worker.step(i)\n}\nfn main() {\n  let mut i = 0\n  while i < 40 {\n    let t = spawn job(1)\n    print(wait(t), \" \")\n    sleep_ms(25)\n    i += 1\n  }\n}\n",
+    )
+    .unwrap();
+    let child = Command::new(env!("CARGO_BIN_EXE_xir"))
+        .args(["run", app.to_str().unwrap(), "--target", "host", "--no-cache"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    std::fs::write(dir.join("worker.xr"), "fn step(i: i64) -> i64 {\n  ret i * 100\n}\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    // an interface change is refused; the running generation stays
+    std::fs::write(dir.join("worker.xr"), "fn step(i: i64, j: i64) -> i64 {\n  ret 0\n}\n").unwrap();
+    let o = child.wait_with_output().unwrap();
+    assert!(o.status.success(), "{}", text(&o.stderr));
+    let out = text(&o.stdout);
+    let err = text(&o.stderr);
+    assert!(out.starts_with("1 "), "{out}");
+    assert!(out.trim_end().ends_with(" 100"), "{out}");
+    assert!(err.contains("module worker reloaded (gen 1)"), "{err}");
+    assert!(err.contains("E0901"), "{err}");
+}
+
+#[test]
+fn profiler_reports_waits_and_exports_a_trace() {
+    let f = write("prof.xr", CONCURRENT);
+    let trace = scratch("prof.json");
+    let o = xir(&["prof", &f, "--target", "host", "--trace", trace.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", text(&o.stderr));
+    let e = text(&o.stderr);
+    assert!(e.contains("task\tparent\tlabel\tcpu_ms\tio_ms\tsleep_ms\tsched_ms\tjoin_ms"), "{e}");
+    assert!(e.contains("work spawned at main@"), "{e}");
+    assert!(e.contains("critical_path\tmain"), "{e}");
+    assert!(e.contains("region\tpeak_bytes\tallocs"), "{e}");
+    let t = std::fs::read_to_string(&trace).unwrap();
+    assert!(t.starts_with("{\"traceEvents\":["), "{t}");
+    assert!(t.contains("\"ph\":\"X\""));
+}
+
+#[test]
+fn cached_objects_skip_codegen_on_the_second_run() {
+    let f = write("cache.xr", "fn main() -> i32 {\n  ret 7\n}\n");
+    let cache = scratch("cache-dir");
+    let _ = std::fs::remove_dir_all(&cache);
+    let bench = |runs: &str| {
+        let o = Command::new(env!("CARGO_BIN_EXE_xir"))
+            .args(["bench", &f, "--target", "host", "--runs", runs])
+            .env("XIR_CACHE_DIR", &cache)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", text(&o.stderr));
+        text(&o.stdout)
+    };
+    let out = bench("3");
+    assert!(out.contains("jit_mode\tcold,cached,cached"), "{out}");
+    assert!(out.contains("exit_code\t7"), "{out}");
+    for stage in ["front", "codegen", "opt", "jit", "run"] {
+        assert!(out.lines().any(|l| l.starts_with(&format!("{stage}\t"))), "{out}");
+    }
+}
+
+// ---------- step 3: library ----------
+
+#[test]
+fn library_matches_its_oracles() {
+    let o = xir(&["lib", "fuzz", "--iters", "1500", "--seed", "11"]);
+    assert!(o.status.success(), "{}", text(&o.stderr));
+    let l = text(&xir(&["lib", "list"]).stdout);
+    for f in ["sort", "sum", "count", "find", "edit_distance"] {
+        assert!(l.lines().any(|x| x.starts_with(&format!("{f}\t"))), "{l}");
+    }
+}
+
+#[test]
+fn sum_traps_instead_of_wrapping() {
+    let f = write("sum.xr", "fn main() {\n  let mut b = buf(3, 9223372036854775807)\n  println(sum(b))\n}\n");
+    let o = xir(&["run", &f, "--target", "host"]);
+    assert_eq!(o.status.code(), Some(101));
+    assert!(text(&o.stderr).contains("sum.xr:3:11 R0001 integer overflow"), "{}", text(&o.stderr));
+}
+
+#[test]
+fn perf_gate_compares_against_the_record() {
+    let dir = scratch("perf");
+    let _ = std::fs::remove_dir_all(&dir);
+    let lib = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_xir")).arg("lib").args(args).env("XIR_PERF_DIR", &dir).output().unwrap();
+    let o = lib(&["bench", "--quick", "--record"]);
+    assert!(o.status.success(), "{}", text(&o.stderr));
+    let rec = std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+    let body = std::fs::read_to_string(&rec).unwrap();
+    assert!(body.starts_with("function\tvariant\tsize\tmin_ns\tmedian_ns\tbaseline_ns\n"), "{body}");
+    // a record the current code cannot match: the gate must fail
+    let fast: Vec<String> = body
+        .lines()
+        .enumerate()
+        .map(|(i, l)| {
+            let mut p: Vec<&str> = l.split('\t').collect();
+            if i > 0 {
+                p[3] = "1";
+            }
+            p.join("\t")
+        })
+        .collect();
+    std::fs::write(&rec, fast.join("\n")).unwrap();
+    let o = lib(&["bench", "--quick", "--gate"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(text(&o.stderr).contains("GATE regression"), "{}", text(&o.stderr));
 }

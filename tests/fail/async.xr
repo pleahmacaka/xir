@@ -1,0 +1,16 @@
+// expect: async.xr:7:3 E0701 `sync fn tick` calls a suspending builtin
+// expect: async.xr:10:9 E0602 `task[i64]` cannot be a parameter or return type: task handles stay in the scope that spawned them
+// expect: async.xr:13:11 E0225 `spawn` needs a Xir function (not a builtin or `ext fn`)
+// expect: async.xr:14:3 E0903 module `net` is not imported; add `use net`
+// expect: async.xr:15:16 E0223 `?` needs the function to return `res[..]`, it returns `()`
+sync fn tick() {
+  sleep_ms(1)
+}
+
+fn hold(t: task[i64]) {}
+
+fn main() {
+  let t = spawn sleep_ms(1)
+  net.get()
+  let x = ok(1)?
+}

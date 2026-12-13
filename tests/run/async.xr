@@ -1,0 +1,29 @@
+// flags: --test-seed 1
+// expect: c 10
+// expect: b 20
+// expect: a 30
+// expect: total 60 at 30ms
+// expect: chain 6
+fn job(name: str, ms: i64) -> i64 {
+  sleep_ms(ms)
+  println(name, " ", ms)
+  ret ms
+}
+
+fn depth(n: i64) -> i64 {
+  if n == 0 {
+    yield_now()
+    ret 0
+  }
+  ret n + depth(n - 1)
+}
+
+fn main() {
+  // children run concurrently: total time is the longest sleep, not the sum
+  let a = spawn job("a", 30)
+  let b = spawn job("b", 20)
+  let c = spawn job("c", 10)
+  let t = wait(a) + wait(b) + wait(c)
+  println("total ", t, " at ", now_ns() / 1000000, "ms")
+  println("chain ", depth(3))
+}
