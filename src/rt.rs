@@ -37,14 +37,18 @@ pub struct Config {
     pub file: String,
 }
 
-/// Compiles a new generation of a module. Returns per-slot addresses and an opaque tracker.
-pub type CompileFn = Box<dyn FnMut(usize, u32) -> Result<(Vec<usize>, usize), String>>;
+/// Compiles a new generation of a module from the given source text. Returns
+/// per-slot addresses and an opaque tracker.
+pub type CompileFn = Box<dyn FnMut(usize, u32, &str) -> Result<(Vec<usize>, usize), String>>;
 pub type RemoveFn = Box<dyn FnMut(usize)>;
 
 pub struct ModState {
     pub name: String,
     pub path: String,
+    /// Source mtime when last looked at (`None`: not yet), a cheap change filter.
     pub mtime: Option<std::time::SystemTime>,
+    /// blake3 of the source the latest generation (or the last refused edit) came from.
+    pub hash: String,
     /// Indexed by generation. `None` once removed.
     pub gens: Vec<Option<Gen>>,
 }
@@ -313,9 +317,17 @@ impl Runtime {
                 continue;
             }
             self.mods[m].mtime = mtime;
+            let Ok(text) = std::fs::read_to_string(&self.mods[m].path) else {
+                continue;
+            };
+            let hash = crate::driver::source_hash(&text);
+            if hash == self.mods[m].hash {
+                continue;
+            }
+            self.mods[m].hash = hash;
             let next = self.mods[m].gens.len() as u32;
             let compile = self.compile.as_mut().unwrap();
-            match compile(m, next) {
+            match compile(m, next, &text) {
                 Ok((slot_addrs, tracker)) => {
                     // the previous latest generation may now be unreferenced
                     let prev = next - 1;

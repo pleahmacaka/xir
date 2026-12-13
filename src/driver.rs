@@ -32,6 +32,8 @@ pub struct Source {
     pub name: String,
     /// Path as shown in diagnostics.
     pub path: String,
+    /// blake3 of the source text this was checked from.
+    pub hash: String,
     pub ast: Module,
     pub sigs: Sigs,
     pub regions: Regions,
@@ -85,6 +87,7 @@ fn front_unit(
     Ok(Source {
         name: name.to_string(),
         path: path.to_string(),
+        hash: source_hash(src),
         ast: m,
         sigs,
         regions,
@@ -100,6 +103,10 @@ pub fn module_path(main_file: &str, name: &str) -> String {
     dir.join(format!("{name}.xr"))
         .to_string_lossy()
         .into_owned()
+}
+
+pub fn source_hash(text: &str) -> String {
+    blake3::hash(text.as_bytes()).to_hex().to_string()
 }
 
 /// Check a module file on its own (it may not `use` others).
@@ -343,6 +350,7 @@ pub fn build(
             mods.push(ModBlob {
                 name: m.name.clone(),
                 path: abs,
+                hash: m.hash.clone(),
                 iface: m.iface.signature(),
                 bitcode: bc,
             });
@@ -358,14 +366,16 @@ pub fn build(
     })
 }
 
-/// Compile a new generation of a module for replacement. Its interface must be unchanged.
+/// Compile a new generation of a module from `text` for replacement. Its
+/// interface must be unchanged.
 pub fn rebuild_module(
     blob: &ModBlob,
+    text: &str,
     generation: u32,
     target: &Target,
     fs_allow: &[String],
 ) -> Result<Vec<u8>, String> {
-    let src = front_module(&blob.name, &blob.path)?;
+    let src = front_unit(text, &blob.path, &blob.name, &HashMap::new())?;
     let sig = src.iface.signature();
     if sig != blob.iface {
         return Err(diag::line(

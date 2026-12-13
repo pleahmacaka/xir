@@ -3,14 +3,14 @@
 //! (with debug info): the main module first, then each `use`d module.
 //!
 //! ```text
-//! XIRB 2
+//! XIRB 3
 //! triple=x86_64-unknown-linux-gnu
 //! cpu=znver4
 //! features=
 //! fs=/var/data                      (zero or more, one per allowed path)
 //! source=app.xr
 //! slot=worker.step                  (cross-module call slots, in slot order)
-//! module=worker<TAB>/abs/worker.xr<TAB><bitcode len><TAB><interface signature>
+//! module=worker<TAB>/abs/worker.xr<TAB><bitcode len><TAB><source blake3><TAB><interface signature>
 //! bitcode=1234                      (main module)
 //!
 //! <main bitcode><module bitcode>...
@@ -18,13 +18,16 @@
 
 use crate::target::Target;
 
-const MAGIC: &str = "XIRB 2";
+const MAGIC: &str = "XIRB 3";
 
 #[derive(Clone, Debug)]
 pub struct ModBlob {
     pub name: String,
     /// Absolute source path: replacement recompiles from here.
     pub path: String,
+    /// blake3 of the source the bitcode was compiled from: replacement compares
+    /// against it, so an edit made while the build ran is still picked up.
+    pub hash: String,
     pub iface: String,
     pub bitcode: Vec<u8>,
 }
@@ -54,10 +57,11 @@ impl Artifact {
         }
         for m in &self.mods {
             h.push_str(&format!(
-                "module={}\t{}\t{}\t{}\n",
+                "module={}\t{}\t{}\t{}\t{}\n",
                 m.name,
                 m.path,
                 m.bitcode.len(),
+                m.hash,
                 m.iface
             ));
         }
@@ -101,14 +105,20 @@ impl Artifact {
                     slots.push((m.to_string(), f.to_string()));
                 }
                 "module" => {
-                    let p: Vec<&str> = v.splitn(4, '\t').collect();
-                    if p.len() != 4 {
+                    let p: Vec<&str> = v.splitn(5, '\t').collect();
+                    if p.len() != 5 {
                         return Err(format!("bad module line `{v}`"));
                     }
                     let n = p[2]
                         .parse::<usize>()
                         .map_err(|_| "bad module bitcode length")?;
-                    mods.push((p[0].to_string(), p[1].to_string(), n, p[3].to_string()));
+                    mods.push((
+                        p[0].to_string(),
+                        p[1].to_string(),
+                        n,
+                        p[3].to_string(),
+                        p[4].to_string(),
+                    ));
                 }
                 "bitcode" => len = Some(v.parse::<usize>().map_err(|_| "bad bitcode length")?),
                 _ => return Err(format!("unknown header key `{k}`")),
@@ -125,10 +135,11 @@ impl Artifact {
         let main = body[..len].to_vec();
         body = &body[len..];
         let mut blobs = Vec::new();
-        for (name, path, n, iface) in mods {
+        for (name, path, n, hash, iface) in mods {
             blobs.push(ModBlob {
                 name,
                 path,
+                hash,
                 iface,
                 bitcode: body[..n].to_vec(),
             });

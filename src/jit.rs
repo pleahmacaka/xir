@@ -237,11 +237,11 @@ pub fn run(art: &Artifact, file: &str, opts: RunOpts) -> Result<(i32, RunStats),
         let tracker = unsafe { LLVMOrcJITDylibCreateResourceTracker(j.jd) };
         all_cached &= j.add(art, &m.bitcode, tracker, opts.cache, &m.path)?;
         let slot_addrs = j.slot_addrs(art, &m.name, 0).map_err(jit_err)?;
-        let mtime = std::fs::metadata(&m.path).and_then(|md| md.modified()).ok();
         mods.push(ModState {
             name: m.name.clone(),
             path: m.path.clone(),
-            mtime,
+            mtime: None,
+            hash: m.hash.clone(),
             gens: vec![Some(Gen {
                 slot_addrs,
                 refs: 0,
@@ -280,9 +280,9 @@ pub fn run(art: &Artifact, file: &str, opts: RunOpts) -> Result<(i32, RunStats),
     let (jit_ptr, jd) = (j.jit, j.jd);
     let blobs = art.mods.clone();
     let art2 = art.clone();
-    let compile: rt::CompileFn = Box::new(move |m, generation| {
+    let compile: rt::CompileFn = Box::new(move |m, generation, text| {
         let blob = &blobs[m];
-        let bc = driver::rebuild_module(blob, generation, &art2.target, &art2.fs_allow)?;
+        let bc = driver::rebuild_module(blob, text, generation, &art2.target, &art2.fs_allow)?;
         let j = Jit { jit: jit_ptr, jd };
         let tracker = unsafe { LLVMOrcJITDylibCreateResourceTracker(jd) };
         j.add(&art2, &bc, tracker, false, &blob.path)
